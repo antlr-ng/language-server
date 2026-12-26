@@ -19,8 +19,8 @@ import type {
  * Transport-neutral interface to the ANTLR grammar language service.
  *
  * All documents are identified by URI strings, all positions are 0-based and ranges are end-exclusive, following
- * LSP conventions. The interface is implemented in-process by LocalAntlrLanguageService and can later be exposed
- * through an LSP adapter or a remote process.
+ * LSP conventions. The interface is implemented by GrammarLanguageService and exposed through the LSP adapter or a
+ * standalone server process.
  */
 export interface IAntlrLanguageService {
     initialize(params: IInitializeParams): Promise<IInitializeResult>;

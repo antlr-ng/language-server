@@ -16,7 +16,7 @@ import { InterpreterErrorListener } from "../../src/language-service/analysis/In
 import { PredicateLexerInterpreter } from "../../src/language-service/analysis/PredicateLexerInterpreter.js";
 import { PredicateParserInterpreter } from "../../src/language-service/analysis/PredicateParserInterpreter.js";
 import type { IPosition, IRange, IWorkspaceEdit } from "../../src/language-service/api/index.js";
-import { LocalAntlrLanguageService } from "../../src/language-service/LocalAntlrLanguageService.js";
+import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
 
 const offsetAt = (text: string, position: IPosition): number => {
     const lines = text.split("\n");
@@ -69,7 +69,7 @@ const applyWorkspaceEdit = (files: Map<string, string>, edit: IWorkspaceEdit | u
     return result;
 };
 
-const parseSnapshot = async (service: LocalAntlrLanguageService, uri: string, input: string,
+const parseSnapshot = async (service: GrammarLanguageService, uri: string, input: string,
     startRule: string): Promise<{ tree: ParseTree; errors: string[]; tokens: string[]; ruleNames: string[]; }> => {
     const snapshot = await service.getAnalysisSnapshot(uri);
     expect(snapshot.diagnostics).toEqual([]);
@@ -127,7 +127,7 @@ const canonicalTree = (node: ParseTree, ruleNames: string[]): string => {
 
 describe("Grammar composition refactorings", () => {
     const outputDirectory = path.resolve("composition-test-output");
-    let service: LocalAntlrLanguageService;
+    let service: GrammarLanguageService;
 
     const uriFor = (fileName: string): string => {
         return pathToFileURL(path.join(outputDirectory, fileName)).toString();
@@ -149,12 +149,12 @@ describe("Grammar composition refactorings", () => {
     };
 
     beforeAll(() => {
-        LocalAntlrLanguageService.initialize();
+        GrammarLanguageService.initialize();
     });
 
     beforeEach(async () => {
         fs.mkdirSync(outputDirectory, { recursive: true });
-        service = new LocalAntlrLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService(new GrammarBackend());
         await service.initialize({ initializationOptions: { baseDir: outputDirectory } });
     });
 
@@ -218,7 +218,7 @@ describe("Grammar composition refactorings", () => {
         const splitFiles = applyWorkspaceEdit(originalFiles, result.edit);
         writeFiles(splitFiles);
         service.dispose();
-        service = new LocalAntlrLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService(new GrammarBackend());
         await service.initialize({ initializationOptions: { baseDir: outputDirectory } });
         service.didOpen({ uri: parserUri, languageId: "antlr", version: 1, text: parserText });
         service.didOpen({ uri: lexerUri, languageId: "antlr", version: 1, text: lexerText });
@@ -252,7 +252,7 @@ describe("Grammar composition refactorings", () => {
         const combinedFiles = new Map([[combinedUriAgain, recombinedText]]);
         writeFiles(combinedFiles);
         service.dispose();
-        service = new LocalAntlrLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService(new GrammarBackend());
         await service.initialize({ initializationOptions: { baseDir: outputDirectory } });
         service.didOpen({ uri: combinedUriAgain, languageId: "antlr", version: 1, text: recombinedText });
         for (let i = 0; i < corpus.length; i++) {
@@ -981,7 +981,7 @@ describe("Grammar composition refactorings", () => {
         const extractionFiles = new Map([[uri, sourceText], [targetUri, targetText]]);
         writeFiles(extractionFiles);
         service.dispose();
-        service = new LocalAntlrLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService(new GrammarBackend());
         await service.initialize({ initializationOptions: { baseDir: outputDirectory } });
         service.didOpen({ uri, languageId: "antlr", version: 1, text: sourceText });
         service.didOpen({ uri: targetUri, languageId: "antlr", version: 1, text: targetText });

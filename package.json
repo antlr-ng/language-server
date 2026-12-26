@@ -13,10 +13,14 @@
     "homepage": "https://github.com/antlr-ng/language-server#readme",
     "type": "module",
     "main": "./out/index.mjs",
+    "bin": {
+        "antlr-ng-language-server": "./out/server.mjs"
+    },
     "engines": {
         "node": ">=24"
     },
     "scripts": {
+        "start": "node ./out/server.mjs",
         "test": "vitest run --no-watch --no-coverage",
         "test-coverage": "vitest run --no-watch --coverage",
         "lint": "eslint \"./src/**/*.ts\" \"./tests/**/*.ts\"",

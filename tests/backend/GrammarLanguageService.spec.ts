@@ -15,13 +15,13 @@ import { AnalysisScheduler } from "../../src/language-service/analysis/AnalysisS
 import {
     CodeActionType, DiagnosticSeverity, GrammarType, IAnalysisChangedEvent, IDiagnosticsChangedEvent, SymbolKind,
 } from "../../src/language-service/api/index.js";
-import { LocalAntlrLanguageService } from "../../src/language-service/LocalAntlrLanguageService.js";
+import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
 
-describe("LocalAntlrLanguageService", () => {
+describe("GrammarLanguageService", () => {
     const tGrammar = "tests/backend/test-data/t.g4";
     const parserGrammar = "tests/backend/test-data/TParser.g4";
 
-    let service: LocalAntlrLanguageService;
+    let service: GrammarLanguageService;
 
     const toUri = (fileName: string): string => {
         return pathToFileURL(path.resolve(fileName)).toString();
@@ -36,11 +36,11 @@ describe("LocalAntlrLanguageService", () => {
     };
 
     beforeAll(() => {
-        LocalAntlrLanguageService.initialize();
+        GrammarLanguageService.initialize();
     });
 
     beforeEach(async () => {
-        service = new LocalAntlrLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService(new GrammarBackend());
         await service.initialize({ initializationOptions: { baseDir: process.cwd() } });
     });
 

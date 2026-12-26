@@ -41,7 +41,7 @@ export class AntlrLanguageServer {
     private disposed = false;
 
     public constructor(private readonly service: IAntlrLanguageService,
-        private readonly connection: ILspMessageConnection) {
+        private readonly connection: ILspMessageConnection, private readonly onExit?: () => void) {
         this.registerStandardHandlers();
         this.registerCustomHandlers();
 
@@ -59,12 +59,14 @@ export class AntlrLanguageServer {
      * @param service The language service instance backing the server.
      * @param input The readable stream carrying LSP messages.
      * @param output The writable stream for LSP responses and notifications.
+     * @param onExit Optional callback invoked after the server was disposed by an `exit` notification.
      *
      * @returns The initialized adapter; its connection starts listening immediately.
      */
-    public static connect(service: IAntlrLanguageService, input: Readable, output: Writable): AntlrLanguageServer {
+    public static connect(service: IAntlrLanguageService, input: Readable, output: Writable,
+        onExit?: () => void): AntlrLanguageServer {
         const connection = new LspConnection(input, output);
-        const server = new AntlrLanguageServer(service, connection);
+        const server = new AntlrLanguageServer(service, connection, onExit);
         connection.listen();
 
         return server;
@@ -894,6 +896,7 @@ export class AntlrLanguageServer {
         });
         this.connection.onNotification("exit", () => {
             this.dispose();
+            this.onExit?.();
         });
         this.connection.onNotification("workspace/didChangeConfiguration", (params) => {
             this.didChangeConfiguration(params);

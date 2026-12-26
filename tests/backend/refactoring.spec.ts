@@ -18,7 +18,7 @@ import {
     CodeActionKind, type ICodeAction, type IExtractRuleCommandArguments, type IPosition, type IRange,
     type IWorkspaceEdit,
 } from "../../src/language-service/api/index.js";
-import { LocalAntlrLanguageService } from "../../src/language-service/LocalAntlrLanguageService.js";
+import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
 
 const offsetOf = (text: string, snippet: string, occurrence = 1): number => {
     let index = -1;
@@ -90,7 +90,7 @@ const commandArguments = (action: ICodeAction | undefined): IExtractRuleCommandA
     return action?.command?.arguments?.[0] as IExtractRuleCommandArguments;
 };
 
-const parseGrammarInput = async (service: LocalAntlrLanguageService, uri: string, input: string,
+const parseGrammarInput = async (service: GrammarLanguageService, uri: string, input: string,
     startRule: string): Promise<{ tree: ParserRuleContext; errors: string[]; tokens: string[]; }> => {
     const snapshot = await service.getAnalysisSnapshot(uri);
     expect(snapshot.diagnostics).toEqual([]);
@@ -198,7 +198,7 @@ const canonicalExpression = (node: ParseTree): string => {
 };
 
 describe("Grammar refactorings", () => {
-    let service: LocalAntlrLanguageService;
+    let service: GrammarLanguageService;
 
     const openGrammar = (fileName: string, text: string): string => {
         const uri = pathToFileURL(path.resolve("tests/backend/test-data", fileName)).toString();
@@ -208,11 +208,11 @@ describe("Grammar refactorings", () => {
     };
 
     beforeAll(() => {
-        LocalAntlrLanguageService.initialize();
+        GrammarLanguageService.initialize();
     });
 
     beforeEach(async () => {
-        service = new LocalAntlrLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService(new GrammarBackend());
         await service.initialize({ initializationOptions: { baseDir: process.cwd() } });
     });
 

@@ -32,6 +32,7 @@ export default defineConfig(({ mode }) => {
             lib: {
                 entry: {
                     index: "src/index.ts",
+                    server: "src/server.ts",
                 },
                 formats: ["es"],
                 fileName: (_format, entryName) => {

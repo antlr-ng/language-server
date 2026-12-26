@@ -12,22 +12,22 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import { GrammarType } from "../../src/language-service/api/index.js";
 import { LegacyAntlrConverter } from "../../src/language-service/conversion/LegacyAntlrConverter.js";
-import { LocalAntlrLanguageService } from "../../src/language-service/LocalAntlrLanguageService.js";
+import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
 
 describe("Legacy ANTLR v2/v3 conversion", () => {
     const fixtureDirectory = path.resolve("tests/backend/test-data/legacy");
-    let service: LocalAntlrLanguageService;
+    let service: GrammarLanguageService;
 
     const fixture = (name: string): string => {
         return fs.readFileSync(path.join(fixtureDirectory, name), "utf8");
     };
 
     beforeAll(() => {
-        LocalAntlrLanguageService.initialize();
+        GrammarLanguageService.initialize();
     });
 
     beforeEach(async () => {
-        service = new LocalAntlrLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService(new GrammarBackend());
         await service.initialize({ initializationOptions: { baseDir: process.cwd() } });
     });
 

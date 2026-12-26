@@ -11,7 +11,7 @@
  * UI, webviews and the debug adapter are not part of this package.
  */
 export { GrammarBackend } from "./backend/GrammarBackend.js";
-export { LocalAntlrLanguageService } from "./language-service/LocalAntlrLanguageService.js";
+export { GrammarLanguageService } from "./language-service/GrammarLanguageService.js";
 export type { IGrammarBackend } from "./language-service/local/GrammarBackend.js";
 export { AntlrLanguageServer } from "./language-service/lsp/AntlrLanguageServer.js";
 export { LspConnection } from "./language-service/lsp/LspConnection.js";

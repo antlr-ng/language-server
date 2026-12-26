@@ -17,7 +17,7 @@ import {
     IRailroadDiagramResult, IRange, ISentenceGenerationOptions, ISymbolInfo, ITextEdit, IWorkspaceEdit, SymbolKind,
     type IAntlrLanguageService,
 } from "../../src/language-service/api/index.js";
-import { LocalAntlrLanguageService } from "../../src/language-service/LocalAntlrLanguageService.js";
+import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
 import { AntlrLanguageServer } from "../../src/language-service/lsp/AntlrLanguageServer.js";
 import { LspError } from "../../src/language-service/lsp/LspError.js";
 import {
@@ -1127,7 +1127,7 @@ describe("AntlrLanguageServer", () => {
         const input = new PassThrough();
         const output = new PassThrough();
         const messages = connectFrames(output);
-        const service = new LocalAntlrLanguageService(new GrammarBackend());
+        const service = new GrammarLanguageService(new GrammarBackend());
         const server = AntlrLanguageServer.connect(service, input, output);
         const grammarFile = path.resolve("tests/backend/test-data/t.g4");
         const grammarUri = pathToFileURL(grammarFile).toString();

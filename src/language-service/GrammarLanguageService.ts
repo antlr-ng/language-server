@@ -48,7 +48,7 @@ import { positionAt, rangeOffset } from "./workspace/ls-utilities.js";
  * Positions are converted between the backend's 1-based rows / 0-based columns and the 0-based LSP positions
  * used by the API.
  */
-export class LocalAntlrLanguageService implements IAntlrLanguageService {
+export class GrammarLanguageService implements IAntlrLanguageService {
     private static readonly allActionTypes: CodeActionType[] = [
         CodeActionType.GlobalNamed,
         CodeActionType.LocalNamed,
@@ -638,7 +638,7 @@ export class LocalAntlrLanguageService implements IAntlrLanguageService {
         const model = this.modelFor(entry, uri);
         const rule = model?.rules.find((candidate) => {
             return candidate.definition !== undefined
-                && LocalAntlrLanguageService.positionInRange(position, candidate.definition.range);
+                && GrammarLanguageService.positionInRange(position, candidate.definition.range);
         });
         if (!rule) {
             return Promise.resolve(undefined);
@@ -673,9 +673,9 @@ export class LocalAntlrLanguageService implements IAntlrLanguageService {
             return Promise.resolve([]);
         }
 
-        const types = type === undefined ? LocalAntlrLanguageService.allActionTypes : [type];
+        const types = type === undefined ? GrammarLanguageService.allActionTypes : [type];
         const kinds = new Set(types.map((actionType) => {
-            return LocalAntlrLanguageService.actionSymbolKind(actionType);
+            return GrammarLanguageService.actionSymbolKind(actionType);
         }));
 
         const result = model.actions.filter((action) => {
@@ -785,13 +785,13 @@ export class LocalAntlrLanguageService implements IAntlrLanguageService {
         const model = this.modelFor(entry, uri);
         const grammarInfo = this.buildGrammarInfo(uri, model);
         let diagnostics = entry?.diagnostics ?? [];
-        let state: AnalysisState = entry ? LocalAntlrLanguageService.stateForEntry(entry) : "valid";
+        let state: AnalysisState = entry ? GrammarLanguageService.stateForEntry(entry) : "valid";
 
         // Prefer the latest diagnostics, even when the derived model is still from the previous version.
         const diagnosticsEntry = this.diagnosticsScheduler.get(uri);
         if (diagnosticsEntry && (version === undefined || diagnosticsEntry.version === version)) {
             diagnostics = diagnosticsEntry.diagnostics;
-            state = LocalAntlrLanguageService.stateForEntry(diagnosticsEntry);
+            state = GrammarLanguageService.stateForEntry(diagnosticsEntry);
         }
 
         this.throwIfCancelled(token);
@@ -955,7 +955,7 @@ export class LocalAntlrLanguageService implements IAntlrLanguageService {
         this.updateAnalysisDependencies(entry.uri, this.analysisDependencies(entry));
         const event: IAnalysisChangedEvent = {
             uri: entry.uri,
-            state: LocalAntlrLanguageService.stateForEntry(entry),
+            state: GrammarLanguageService.stateForEntry(entry),
             phase: "diagnostics",
         };
         if (entry.version !== undefined) {
@@ -977,7 +977,7 @@ export class LocalAntlrLanguageService implements IAntlrLanguageService {
         this.updateAnalysisDependencies(entry.uri, this.analysisDependencies(entry));
         const event: IAnalysisChangedEvent = {
             uri: entry.uri,
-            state: LocalAntlrLanguageService.stateForEntry(entry),
+            state: GrammarLanguageService.stateForEntry(entry),
             phase: "model",
         };
         if (entry.version !== undefined) {
