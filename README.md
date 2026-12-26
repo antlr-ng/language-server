@@ -1,5 +1,205 @@
-# language-server
+<p align="center">
+<img src="doc/antlr-ng-logo.png" title="ANTLR Next Generation" alt="antlr-ng the parser generator" height="200"/><br/>
+<label style="font-size: 90%">Part of the Next Generation ANTLR Project</label>
+</p>
+<hr />
 
-A language server for antlr-ng grammar files (`.g4`). It is the server behind
-[vscode-antlr4](https://github.com/mike-lischke/vscode-antlr4) and is built on the generic
-[language-server-framework](https://github.com/antlr-ng/language-server-framework).
+# antlr-ng language server
+
+The antlr-ng language server provides language support for antlr-ng grammar files (`.g4`) over the Language Server
+Protocol. It is the server behind [vscode-antlr4](https://github.com/mike-lischke/vscode-antlr4) and is built on the
+generic [language-server-framework](https://github.com/antlr-ng/language-server-framework).
+
+Grammar analysis runs in memory with `@antlr-ng/antlr-ng`. The server reports syntax and semantic diagnostics, answers
+navigation and completion requests and exposes grammar-specific data (symbols, analysis snapshots, railroad diagram
+models, lexer and parser tests, sentence generation, refactorings and legacy grammar conversion) through `antlr/*`
+requests. Target code generation, debugging and editor UI are not part of the server.
+
+## Status
+
+This repository is in pre-release development. The package is prepared for publication as
+`@antlr-ng/language-server`; until the first release, build it from source.
+
+Current and planned work is tracked in [antlr-ng/language-server#3](https://github.com/antlr-ng/language-server/issues/3).
+The VS Code extension still hosts the language service in-process; switching it to an LSP client is tracked in
+[mike-lischke/vscode-antlr4#379](https://github.com/mike-lischke/vscode-antlr4/issues/379).
+
+## Features
+
+- Diagnostics from antlr-ng grammar analysis, published with `textDocument/publishDiagnostics` and available through
+  pull diagnostics (`textDocument/diagnostic`).
+- Incremental document synchronization (`textDocument/didOpen`, `textDocument/didChange`, `textDocument/didClose`).
+- Document symbols, go to definition, references, hover, completion, rename and code actions.
+- Document and range formatting with `antlr-format`.
+- Grammar information: grammar metadata and vocabulary, direct dependencies, analysis snapshots, symbols and
+  occurrences, reference counts, enclosing symbols and the rule at a position.
+- Grammar authoring aids: railroad diagram models, action and predicate queries, lexer and parser test input,
+  sentence generation, refactorings, legacy grammar conversion, improvements, left recursion predicates and
+  precedence tables.
+
+Planned for the next release: document links for imports and `tokenVocab`, and folding ranges. Semantic tokens,
+selection ranges and workspace symbols follow later.
+
+## Requirements
+
+- Node.js 24 or newer (see `engines` in `package.json`).
+- npm for building from source and for installing the package.
+
+## Getting Started
+
+### Build and start from source
+
+1. Install dependencies and build the server:
+
+    ```sh
+    npm ci
+    npm run build
+    ```
+
+2. Start the server:
+
+    ```sh
+    npm start
+    ```
+
+`npm start` runs `node ./out/server.mjs` (the same entry point is installed as the `antlr-ng-language-server` bin).
+The server is not interactive: it speaks LSP JSON-RPC over stdin/stdout. Clients must spawn the process and
+communicate through standard input and output; standard output is reserved for protocol frames.
+
+### Connect an LSP client
+
+Configure the client to start `node <path-to-server>/out/server.mjs` as a standard-input/output language server for
+`.g4` files, using the `antlr` language ID. How the launch configuration is expressed depends on the client; its
+essential parameters are:
+
+```json
+{
+    "command": "node",
+    "args": ["/path/to/language-server/out/server.mjs"],
+    "transport": "stdio",
+    "languageId": "antlr",
+    "rootUri": "file:///path/to/grammar/project",
+    "initializationOptions": {
+        "baseDir": "/path/to/grammar/project",
+        "importDir": "grammars"
+    }
+}
+```
+
+Positions use 0-based lines and characters with end-exclusive ranges. All parameters and results of the custom
+requests are JSON-serializable and documented by the TypeScript types in
+[src/language-service/api/types.ts](src/language-service/api/types.ts).
+
+### Initialization options
+
+Passed in `initialize` under `initializationOptions`:
+
+| Option | Type | Description |
+|--------|------|-------------|
+| `baseDir` | string | Base folder for relative grammar paths and file URIs. Defaults to `rootUri` (or `rootPath`), then the working directory of the server process. |
+| `importDir` | string | Directory for imported grammars, relative to `baseDir` or absolute. Defaults to the base folder. |
+
+### Settings
+
+The server reads its settings from `workspace/didChangeConfiguration`:
+
+```json
+{
+    "settings": {
+        "antlr": {
+            "importDir": "grammars",
+            "diagnosticsDebounce": 100,
+            "modelDebounce": 300
+        }
+    }
+}
+```
+
+| Setting | Type | Default | Description |
+|---------|------|---------|-------------|
+| `importDir` | string | `""` | Directory for imported grammars, relative to `baseDir` or absolute. Changing it invalidates cached analyses. |
+| `diagnosticsDebounce` | number | `100` | Delay in milliseconds before the fast diagnostics analysis starts after an edit. |
+| `modelDebounce` | number | `300` | Delay in milliseconds before the deferred grammar model analysis starts after an edit. |
+
+Configuration comes from client settings only; there is no workspace configuration file.
+
+## Language Server Protocol support
+
+### Standard LSP
+
+| Method | Support |
+|--------|---------|
+| `initialize`, `shutdown`, `exit` | Lifecycle handling |
+| `textDocument/didOpen`, `didChange`, `didClose` | Document synchronization with incremental changes |
+| `workspace/didChangeConfiguration` | Settings listed above |
+| `textDocument/documentSymbol` | Hierarchical document symbols |
+| `textDocument/definition` | Go to definition, including imported grammars and `tokenVocab` |
+| `textDocument/references` | Find references |
+| `textDocument/completion` | Context-aware completion |
+| `textDocument/hover` | Symbol information at the cursor |
+| `textDocument/rename` | Rename symbols and rules |
+| `textDocument/codeAction` | Grammar refactorings and quick fixes |
+| `textDocument/formatting`, `textDocument/rangeFormatting` | Formatting with `antlr-format` |
+| `textDocument/diagnostic` | Pull diagnostics; results are also pushed via `textDocument/publishDiagnostics` |
+
+The server sends `antlr/analysisChanged` notifications when the analysis state of a document changes.
+
+Not yet supported: `textDocument/didSave`, `workspace/didChangeWatchedFiles`, workspace folders, `workspace/symbol`,
+`textDocument/documentLink`, `textDocument/foldingRange`, `textDocument/semanticTokens` and
+`textDocument/selectionRange`. These are tracked in [antlr-ng/language-server#3](https://github.com/antlr-ng/language-server/issues/3).
+
+### antlr/* requests
+
+Grammar-only data is exposed through requests in the `antlr/` namespace. All requests take a JSON object whose `uri`
+identifies the grammar document; `position` is an LSP position (`{ "line": 0, "character": 0 }`) and optional fields
+are marked with `?`.
+
+| Request | Parameters | Result |
+|---------|------------|--------|
+| `antlr/getGrammarInfo` | `uri` | Grammar metadata, rules, tokens, channels, modes and vocabulary |
+| `antlr/getDependencies` | `uri` | Directly referenced grammar files |
+| `antlr/getAnalysisSnapshot` | `uri` | Analysis state, diagnostics, grammar info and interpreter data |
+| `antlr/getSymbolInfo` | `uri`, `symbolName` | Symbol details |
+| `antlr/getSymbolAtPosition` | `uri`, `position` | Symbol at the position |
+| `antlr/getEnclosingSymbol` | `uri`, `position`, `ruleScope` | Enclosing symbol, optionally limited to rule scope |
+| `antlr/getSymbolOccurrences` | `uri`, `symbolName` | All occurrences of a symbol |
+| `antlr/getReferenceCount` | `uri`, `symbolName` | Number of references to a symbol |
+| `antlr/getRuleAtPosition` | `uri`, `position` | Rule name and index at the position |
+| `antlr/getRailroadDiagram` | `uri`, `rule`, `options?` | Railroad diagram model for a rule |
+| `antlr/getActions` | `uri`, `type?` | Actions and predicates, optionally filtered by type |
+| `antlr/lexTestInput` | `uri`, `input`, `actionFile?` | Token names and lexer errors for test input |
+| `antlr/parseTestInput` | `uri`, `input`, `startRule`, `actionFile?` | Parser errors for test input |
+| `antlr/generateSentences` | `uri`, `rule`, `options?` | Generated sentences for a rule |
+| `antlr/getRefactoringEdits` | `uri`, `request` | Workspace edit, warnings and optional reason |
+| `antlr/convertLegacyGrammar` | `uri`, `options?` | Converted grammar files and optional name/split options |
+| `antlr/getImprovements` | `uri` | Improvement suggestions, possibly with edits |
+| `antlr/getLeftRecursionPredicates` | `uri` | Generated left recursion predicates |
+| `antlr/getPrecedenceTable` | `uri`, `position` | Precedence table at the position |
+
+## Out of scope
+
+The following stays outside the server:
+
+- target code generation and parser generation; the client or host generates code with antlr-ng;
+- the debugger and debug adapter (DAP);
+- VS Code-specific features such as tree views, webviews and the parser generation panel;
+- an in-process API for embedding the server; the package ships only the standalone server.
+
+## Development
+
+| Purpose | Command |
+|---------|---------|
+| Lint, type-check and build | `npm run check` |
+| Type-check only | `npm run tsc:native -- -b` |
+| Unit and integration tests | `npm test` |
+| Build the library bundle | `npm run build` |
+| Start the server over stdio | `npm start` |
+
+Source lives under `src/`: `src/server.ts` is the stdio entry point, `src/language-service/lsp` contains the LSP
+adapter and transport, `src/language-service` the grammar analysis, API and refactorings, and `src/backend` the legacy
+grammar backend. Tests live under `tests/`. Architecture decisions are recorded in [doc/adr](doc/adr/README.md), and
+the engineering guidelines are in [AGENTS.md](AGENTS.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
