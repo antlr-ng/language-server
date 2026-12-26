@@ -5,11 +5,11 @@
 
 import { describe, expect, it } from "vitest";
 
-import { AntlrFacade } from "../../src/backend/facade.js";
+import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import { SourceContext } from "../../src/backend/SourceContext.js";
 
 describe("Base Handling", () => {
-    const backend = new AntlrFacade(".", process.cwd()); // Search path is cwd for this test.
+    const backend = new GrammarBackend(".", process.cwd()); // Search path is cwd for this test.
 
     it("Create Backend", () => {
         expect(1).toBe(1);

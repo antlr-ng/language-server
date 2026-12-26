@@ -7,13 +7,13 @@ import * as fs from "fs";
 
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { AntlrFacade } from "../../src/backend/facade.js";
+import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 
 describe("Code Generation", () => {
-    const backend = new AntlrFacade(".", process.cwd()); // Search path is cwd for this test.
+    const backend = new GrammarBackend(".", process.cwd()); // Search path is cwd for this test.
 
     beforeAll(() => {
-        AntlrFacade.initialize();
+        GrammarBackend.initialize();
     });
 
     afterEach(() => {
@@ -43,105 +43,6 @@ describe("Code Generation", () => {
 
         expect(fs.existsSync("generated-general/TParser.interp")).toBeTruthy();
         expect(fs.existsSync("generated-general/TLexer.interp")).toBeTruthy();
-
-        // Release the grammars, so no interpreter data exists anymore.
-        backend.releaseGrammar("tests/backend/test-data/TParser.g4");
-        backend.releaseGrammar("tests/backend/test-data/TLexer.g4");
-
-        let temp = backend.getATNGraph("tests/backend/test-data/TLexer.g4", "Dollar");
-        expect(temp).toBeUndefined();
-        temp = backend.getATNGraph("tests/backend/test-data/TParser.g4", "stat");
-        expect(temp).toBeUndefined();
-
-        // Load the interpreter data from the generated files without generating again.
-        const debuggerInstance = backend.createDebugger("tests/backend/test-data/TParser.g4", "", "generated-general");
-        expect(debuggerInstance).toBeDefined();
-
-        const dollarGraph = backend.getATNGraph("tests/backend/test-data/TLexer.g4", "Dollar");
-        const statGraph = backend.getATNGraph("tests/backend/test-data/TParser.g4", "stat");
-
-        expect(dollarGraph).toBeDefined();
-        if (dollarGraph) {
-            expect(dollarGraph.nodes).toHaveLength(7);
-            expect(dollarGraph.nodes[0].name).toEqual("45");
-            expect(dollarGraph.nodes[0].type).toEqual(2);
-            expect(dollarGraph.nodes[1].name).toEqual("140");
-            expect(dollarGraph.nodes[1].type).toEqual(1);
-            expect(dollarGraph.nodes[4].name).toEqual("143");
-            expect(dollarGraph.nodes[4].type).toEqual(1);
-            expect(dollarGraph.nodes[5].name).toEqual("144");
-            expect(dollarGraph.nodes[5].type).toEqual(1);
-
-            expect(dollarGraph.links).toHaveLength(6);
-            expect(dollarGraph.links[1].source).toEqual(1);
-            expect(dollarGraph.links[1].target).toEqual(2);
-            expect(dollarGraph.links[1].type).toEqual(5);
-            expect(dollarGraph.links[1].labels).toHaveLength(2);
-            expect(dollarGraph.links[1].labels[0])
-                .toStrictEqual({ content: "Atom Transition", class: "heading" });
-            expect(dollarGraph.links[1].labels[1]).toStrictEqual({ content: "'$'" });
-
-            expect(dollarGraph.links[2].source).toEqual(2);
-            expect(dollarGraph.links[2].target).toEqual(3);
-            expect(dollarGraph.links[2].type).toEqual(1);
-            expect(dollarGraph.links[2].labels).toHaveLength(1);
-            expect(dollarGraph.links[2].labels[0]).toStrictEqual({ content: "ε" });
-
-            expect(dollarGraph.links[5].source).toEqual(5);
-            expect(dollarGraph.links[5].target).toEqual(6);
-            expect(dollarGraph.links[5].type).toEqual(1);
-            expect(dollarGraph.links[5].labels).toHaveLength(1);
-            expect(dollarGraph.links[5].labels[0]).toStrictEqual({ content: "ε" });
-        }
-
-        expect(statGraph).toBeDefined();
-        if (statGraph) {
-            expect(statGraph.nodes).toHaveLength(15);
-            expect(statGraph.nodes[0].id.toString()).toEqual(statGraph.nodes[0].name);
-            expect(statGraph.nodes[0].name).toEqual("12");
-            expect(statGraph.nodes[0].type).toEqual(2);
-            expect(statGraph.nodes[6].id.toString()).toEqual(statGraph.nodes[6].name);
-            expect(statGraph.nodes[6].name).toEqual("80");
-            expect(statGraph.nodes[6].type).toEqual(1);
-            expect(statGraph.nodes[10].name).toEqual("86");
-            expect(statGraph.nodes[10].type).toEqual(1);
-            expect(statGraph.nodes[13].name).toEqual("83");
-            expect(statGraph.nodes[13].type).toEqual(1);
-            expect(statGraph.nodes[2].name).toEqual("79");
-            expect(statGraph.nodes[2].id).toEqual(79);
-            expect(statGraph.nodes[5].name).toEqual("expr");
-            expect(statGraph.nodes[5].id).toEqual(-2);
-            expect(statGraph.nodes[9].name).toEqual("expr");
-            expect(statGraph.nodes[9].id).toEqual(-3);
-
-            expect(statGraph.links).toHaveLength(15);
-            expect(statGraph.links[1].source).toEqual(1);
-            expect(statGraph.links[1].target).toEqual(2);
-            expect(statGraph.links[1].type).toEqual(1);
-            expect(statGraph.links[1].labels).toHaveLength(1);
-            expect(statGraph.links[1].labels[0]).toStrictEqual({ content: "ε" });
-
-            expect(statGraph.links[4].source).toEqual(3);
-            expect(statGraph.links[4].target).toEqual(6);
-            expect(statGraph.links[4].type).toEqual(3);
-            expect(statGraph.links[4].labels).toHaveLength(1);
-            expect(statGraph.links[4].labels[0]).toStrictEqual({ content: "ε" });
-
-            expect(statGraph.links[12].source).toEqual(11);
-            expect(statGraph.links[12].target).toEqual(13);
-            expect(statGraph.links[12].type).toEqual(5);
-            expect(statGraph.links[12].labels).toHaveLength(2);
-            expect(statGraph.links[12].labels[0])
-                .toStrictEqual({ content: "Atom Transition", class: "heading" });
-            expect(statGraph.links[12].labels[1]).toStrictEqual({ content: "';'" });
-        }
-    });
-
-    it("Does not load interpreter data when generated files are missing", () => {
-        const context = backend.getContext("tests/backend/test-data/TParser.g4");
-        expect(context.setupInterpreters("generated-general")).toBe("");
-        expect(backend.getATNGraph("tests/backend/test-data/TParser.g4", "stat")).toBeUndefined();
-        expect(fs.existsSync("generated-general/")).toBeFalsy();
     });
 
     it("A generation run with settings, split grammar (typescript, cpp)", async () => {
@@ -250,26 +151,6 @@ describe("Code Generation", () => {
         const diagnostics = backend.getDiagnostics("tests/backend/test-data/defaultLanguage.g4");
         expect(diagnostics).toHaveLength(1);
         expect(diagnostics[0].message).toContain("no configured target generator supports the language Kotlin");
-    });
-
-    it("Discards interpreter data older than its grammar file", async () => {
-        const folder = "generated-general/stale";
-        const grammarFile = folder + "/stale.g4";
-        fs.mkdirSync(folder, { recursive: true });
-        fs.writeFileSync(grammarFile, "grammar stale; start: A; A: 'a';");
-
-        try {
-            await backend.generate(grammarFile, { outputDir: folder, language: "CSharp" });
-            expect(backend.getATNGraph(grammarFile, "start")).toBeDefined();
-
-            const future = new Date(Date.now() + 60_000);
-            fs.utimesSync(grammarFile, future, future);
-            backend.getContext(grammarFile).setupInterpreters(folder);
-            expect(backend.getATNGraph(grammarFile, "start")).toBeUndefined();
-        } finally {
-            backend.releaseGrammar(grammarFile);
-            fs.rmSync(folder, { recursive: true, force: true });
-        }
     });
 
     it("Generation with errors, split grammar (C++)", async () => {

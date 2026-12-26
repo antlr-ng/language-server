@@ -7,11 +7,11 @@ import * as fs from "fs";
 
 import { describe, expect, it } from "vitest";
 
-import { AntlrFacade } from "../../src/backend/facade.js";
+import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import { SymbolKind } from "../../src/types.js";
 
 describe("Symbol Info Retrieval (t.g4)", () => {
-    const backend = new AntlrFacade(".", process.cwd()); // Search path is cwd for this test.
+    const backend = new GrammarBackend(".", process.cwd()); // Search path is cwd for this test.
 
     it("Symbol Listing 1", () => {
         const info = backend.symbolInfoAtPosition("tests/backend/test-data/t.g4", 7, 2, true);

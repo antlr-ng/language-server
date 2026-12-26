@@ -6,14 +6,10 @@
 // This file contains the handling for a single source file. It provides syntactic and semantic
 // information, symbol lookups and more.
 
-import * as fs from "fs";
 import * as path from "path";
-import * as vm from "vm";
 
 import {
-    ActionTransition, ATNState, CharStream, CommonTokenStream, IntervalSet, ParserInterpreter, ParserRuleContext,
-    ParseTree, PrecedencePredicateTransition, PredicateTransition, RuleStartState, RuleTransition, TerminalNode, Token,
-    Transition, Vocabulary, type IInterpreterData,
+    CommonTokenStream, IntervalSet, ParserInterpreter, ParserRuleContext, ParseTree, TerminalNode, Token,
 } from "antlr4ng";
 
 import { BaseSymbol, CodeCompletionCore } from "antlr4-c3";
@@ -28,17 +24,15 @@ import {
 
 import {
     CodeActionType, DiagnosticType, GrammarType, IContextDetails, IDiagnosticEntry, IFormattingOptions,
-    IGenerationOptions, ISentenceGenerationOptions, ISymbolInfo, PredicateFunction, SymbolKind, type IATNGraphData,
-    type IATNLink, type IATNNode, type IRRDDiagramNode,
+    IGenerationOptions, ISymbolInfo, SymbolKind, type IRRDDiagramNode,
 } from "../types.js";
 
 import { AntlrNgFileSystem } from "./AntlrNgFileSystem.js";
 import { DetailsListener } from "./DetailsListener.js";
 import { GenerationListener } from "./GenerationListener.js";
-import { InterpreterDataReader } from "./InterpreterDataReader.js";
 import { SVGGenerator } from "./SVGGenerator.js";
 
-import { ContextSymbolTable, } from "./ContextSymbolTable.js";
+import { ContextSymbolTable } from "./ContextSymbolTable.js";
 import { BuiltInChannelSymbol } from "./parser-symbols/BuiltInChannelSymbol.js";
 import { BuiltInModeSymbol } from "./parser-symbols/BuiltInModeSymbol.js";
 import { BuiltInTokenSymbol } from "./parser-symbols/BuiltInTokenSymbol.js";
@@ -47,17 +41,9 @@ import { RuleSymbol } from "./parser-symbols/RuleSymbol.js";
 import { TokenSymbol } from "./parser-symbols/TokenSymbol.js";
 import { VirtualTokenSymbol } from "./parser-symbols/VirtualTokenSymbol.js";
 
-import { SentenceGenerator } from "../language-service/analysis/SentenceGenerator.js";
-
 import { BackendUtils } from "./BackendUtils.js";
-import { GrammarLexerInterpreter } from "./GrammarLexerInterpreter.js";
 import { printableUnicodePoints } from "./Unicode.js";
 
-import { GrammarParserInterpreter } from "./GrammarParserInterpreter.js";
-import { InterpreterLexerErrorListener } from "./InterpreterLexerErrorListener.js";
-import { InterpreterParserErrorListener } from "./InterpreterParserErrorListener.js";
-
-import { Log } from "./Log.js";
 import { getKindFromSymbol, type ISourceContext } from "./helpers.js";
 
 interface ITargetGeneratorConstructor {
@@ -88,12 +74,6 @@ export class SourceContext implements ISourceContext {
     // Grammar syntax parsing.
     private readonly syntax = new GrammarSyntaxParser();
 
-    // Grammar data.
-    private grammarLexerData: IInterpreterData | undefined;
-    private grammarLexerRuleMap = new Map<string, number>(); // A mapping from lexer rule names to their index.
-    private grammarParserData: IInterpreterData | undefined;
-    private grammarParserRuleMap = new Map<string, number>(); // A mapping from parser rule names to their index.
-
     private tree: ParserRuleContext | undefined; // The root context from the last parse run.
     private source = "";
 
@@ -119,10 +99,6 @@ export class SourceContext implements ISourceContext {
         SourceContext.printableChars = printableUnicodePoints({});
     }
 
-    public get isInterpreterDataLoaded(): boolean {
-        return this.grammarLexerData !== undefined || this.grammarParserData !== undefined;
-    }
-
     public get sourceText(): string {
         return this.source;
     }
@@ -133,15 +109,6 @@ export class SourceContext implements ISourceContext {
 
     private get tokenStream(): CommonTokenStream {
         return this.syntax.tokens;
-    }
-
-    /**
-     * Internal function to provide interpreter data to certain internal classes (e.g. the debugger).
-     *
-     * @returns Lexer and parser interpreter data for use outside of this context.
-     */
-    public get interpreterData(): [IInterpreterData | undefined, IInterpreterData | undefined] {
-        return [this.grammarLexerData, this.grammarParserData];
     }
 
     public get hasErrors(): boolean {
@@ -272,30 +239,6 @@ export class SourceContext implements ISourceContext {
 
     public listTopLevelSymbols(includeDependencies: boolean): ISymbolInfo[] {
         return this.symbolTable.listTopLevelSymbols(includeDependencies);
-    }
-
-    public getVocabulary(): Vocabulary | undefined {
-        if (this.grammarLexerData) {
-            return this.grammarLexerData.vocabulary;
-        }
-    }
-
-    public getRuleList(): string[] | undefined {
-        if (this.grammarParserData) {
-            return this.grammarParserData.ruleNames;
-        }
-    }
-
-    public getChannels(): string[] | undefined {
-        if (this.grammarLexerData) {
-            return this.grammarLexerData.channels;
-        }
-    }
-
-    public getModes(): string[] | undefined {
-        if (this.grammarLexerData) {
-            return this.grammarLexerData.modes;
-        }
     }
 
     /**
@@ -656,11 +599,6 @@ export class SourceContext implements ISourceContext {
         this.info.imports.length = 0;
         this.info.unreferencedRules = [];
 
-        this.grammarLexerData = undefined;
-        this.grammarLexerRuleMap.clear();
-        this.grammarParserData = undefined;
-        this.grammarParserRuleMap.clear();
-
         this.symbolTable.clear();
         this.symbolTable.addDependencies(SourceContext.globalSymbols);
 
@@ -835,13 +773,7 @@ export class SourceContext implements ISourceContext {
                 return [undefined, undefined];
             }
 
-            const ruleName = token.getText();
-            let ruleIndex;
-            if (this.grammarParserData) {
-                ruleIndex = this.grammarParserRuleMap.get(ruleName);
-            }
-
-            return [ruleName, ruleIndex];
+            return [token.getText(), undefined];
         }
 
         if (context instanceof ParserRuleContext && context.ruleIndex === ANTLRv4Parser.RULE_lexerRuleSpec) {
@@ -850,13 +782,7 @@ export class SourceContext implements ISourceContext {
                 return [undefined, undefined];
             }
 
-            const name = token.getText();
-            let index;
-            if (this.grammarLexerData) {
-                index = this.grammarLexerRuleMap.get(name);
-            }
-
-            return [name, index];
+            return [token.getText(), undefined];
         }
 
         return [undefined, undefined];
@@ -934,495 +860,7 @@ export class SourceContext implements ISourceContext {
             throw new Error(listener.toolErrors.join("\n"));
         }
 
-        let message = "";
-        for (const dependency of dependencies) {
-            const errors = dependency.setupInterpreters(outputDir);
-            if (errors.length > 0) {
-                message += "\n" + errors;
-            }
-        }
-
-        if (message.length > 0) {
-            throw new Error(message);
-        }
-
         return fileList;
-    }
-
-    public getATNGraph(rule: string): IATNGraphData | undefined {
-        const firstChar = rule.charAt(0);
-        const isLexerRule = firstChar === firstChar.toUpperCase();
-        if ((isLexerRule && !this.grammarLexerData) || (!isLexerRule && !this.grammarParserData)) {
-            // Requires a generation run.
-            return;
-        }
-
-        const ruleIndexMap = isLexerRule ? this.grammarLexerRuleMap : this.grammarParserRuleMap;
-        if (!ruleIndexMap.has(rule)) {
-            return;
-        }
-        const ruleIndex: number = ruleIndexMap.get(rule)!;
-
-        const atn = isLexerRule ? this.grammarLexerData!.atn : this.grammarParserData!.atn;
-        const ruleNames = isLexerRule ? this.grammarLexerData!.ruleNames : this.grammarParserData!.ruleNames;
-        const vocabulary = isLexerRule ? this.grammarLexerData!.vocabulary : this.grammarParserData!.vocabulary;
-
-        const startState = atn.ruleToStartState[ruleIndex]!;
-        const stopState = atn.ruleToStopState[ruleIndex];
-
-        const lexerPredicates = this.listActions(CodeActionType.LexerPredicate);
-        const parserPredicates = this.listActions(CodeActionType.ParserPredicate);
-
-        const seenStates = new Set<ATNState>([startState]);
-        const pipeline: ATNState[] = [startState];
-
-        const nodes: IATNNode[] = [];
-        const links: IATNLink[] = [];
-
-        // Maps an ATN state to its index in the rules list.
-        const stateToIndex = new Map<number, number>();
-        let currentRuleIndex = -1;
-
-        /**
-         * Checks the list of used ATN nodes for the given id and adds a new ATN node if no entry could be found.
-         *
-         * @param id The state identifier (usually the state number).
-         * @param state The ATN state represented by the ATN node, if a new node must be added.
-         *
-         * @returns The index of the ATN node for the given state.
-         */
-        const ensureATNNode = (id: number, state: ATNState): number => {
-            let index = stateToIndex.get(id);
-            if (index === undefined) {
-                const transitions = state.transitions;
-
-                index = nodes.length;
-                stateToIndex.set(id, index);
-                nodes.push({
-                    id,
-                    name: id.toString(),
-                    type: (state.constructor as typeof ATNState).stateType,
-                });
-
-                // If this state transits to a new rule, create also a fake node for that rule.
-                if (transitions.length === 1
-                    && (transitions[0].target.constructor as typeof ATNState).stateType === ATNState.RULE_START) {
-                    const marker = state.stateNumber * transitions[0].target.stateNumber;
-                    stateToIndex.set(marker, index + 1);
-
-                    // Type 0 is used to denote a rule.
-                    nodes.push({
-                        id: currentRuleIndex--,
-                        name: ruleNames[transitions[0].target.ruleIndex],
-                        type: ATNState.INVALID_TYPE,
-                    });
-                }
-            }
-
-            return index;
-        };
-
-        while (pipeline.length > 0) {
-            const state = pipeline.shift()!;
-
-            const sourceIndex = ensureATNNode(state.stateNumber, state);
-            for (const transition of state.transitions) {
-                // Rule stop states usually point to the follow state in the calling rule, but can also
-                // point to a state in itself if the rule is left recursive. In any case we don't need to follow
-                // transitions going out from a stop state.
-                if (state === stopState) {
-                    continue;
-                }
-
-                const transitsToRule =
-                    (transition.target.constructor as typeof ATNState).stateType === ATNState.RULE_START;
-                const marker = transition.target.stateNumber * (transitsToRule ? state.stateNumber : 1);
-                const targetIndex = ensureATNNode(marker, transition.target);
-
-                const labels: Array<{ content: string; class?: string; }> = [];
-                const link: IATNLink = {
-                    source: sourceIndex,
-                    target: targetIndex,
-                    type: transition.transitionType,
-                    labels,
-                };
-
-                switch (transition.transitionType) {
-                    case Transition.EPSILON: {
-                        // Label added below.
-                        break;
-                    }
-
-                    case Transition.RANGE: {
-                        labels.push({ content: "Range Transition", class: "heading" });
-
-                        break;
-                    }
-
-                    case Transition.RULE: {
-                        labels.push({ content: "Rule Transition", class: "heading" });
-
-                        break;
-                    }
-
-                    case Transition.PREDICATE: {
-                        if (transition instanceof PredicateTransition) {
-                            const index = transition.predIndex;
-                            labels.push({
-                                content: `Predicate Transition (${index})`,
-                                class: "heading",
-                            });
-
-                            let predicateText;
-                            if (isLexerRule) {
-                                predicateText = index < lexerPredicates.length
-                                    ? lexerPredicates[index].description
-                                    : undefined;
-                            } else {
-                                predicateText = index < parserPredicates.length
-                                    ? parserPredicates[index].description
-                                    : undefined;
-                            }
-
-                            if (predicateText) {
-                                labels.push({
-                                    content: predicateText,
-                                    class: "predicate",
-                                });
-                            }
-                        }
-
-                        break;
-                    }
-
-                    case Transition.ATOM: {
-                        labels.push({ content: "Atom Transition", class: "heading" });
-
-                        break;
-                    }
-
-                    case Transition.ACTION: {
-                        if (transition instanceof ActionTransition) {
-                            const index = transition.actionIndex === 0xFFFF ? -1 : transition.actionIndex;
-                            if (isLexerRule) {
-                                labels.push({ content: `Lexer Action (${index})`, class: "action" });
-                            } else {
-                                // Parser actions are directly embedded. No idea why there are still action
-                                // transitions in the parser ATN (always with -1 index).
-                                labels.push({ content: "Parser Action", class: "action" });
-                            }
-                        }
-
-                        break;
-                    }
-
-                    case Transition.SET: {
-                        labels.push({ content: "Set Transition", class: "heading" });
-                        break;
-                    }
-
-                    case Transition.NOT_SET: {
-                        labels.push({ content: "Not-Set Transition", class: "heading" });
-                        break;
-                    }
-
-                    case Transition.WILDCARD: {
-                        labels.push({ content: "Wildcard Transition", class: "heading" });
-                        break;
-                    }
-
-                    case Transition.PRECEDENCE: {
-                        if (transition instanceof PrecedencePredicateTransition) {
-                            labels.push({
-                                content: `Precedence Predicate (${transition.precedence})`,
-                                class: "heading",
-                            });
-                        }
-                        break;
-                    }
-
-                    default: {
-
-                        break;
-                    }
-                }
-
-                if (transition.transitionType !== Transition.PREDICATE) {
-                    if (transition.isEpsilon) {
-                        labels.push({ content: "ε" });
-                    } else if (transition.label) {
-                        if (isLexerRule) {
-                            this.intervalSetToStrings(transition.label).forEach((value) => {
-                                labels.push({ content: value });
-                            });
-                        } else {
-                            for (const label of transition.label.toArray()) {
-                                labels.push({ content: vocabulary.getDisplayName(label) ?? "" });
-                            }
-                        }
-                    } else {
-                        labels.push({ content: "∀" });
-                    }
-                }
-
-                links.push(link);
-
-                let nextState: ATNState;
-                if (transitsToRule && transition instanceof RuleTransition) {
-                    // Target is a state in a different rule (or this rule if left recursive).
-                    // Add a back link from that sub rule into ours.
-                    nextState = transition.followState;
-                    const returnIndex = ensureATNNode(nextState.stateNumber, nextState);
-
-                    const nodeLink: IATNLink = {
-                        source: targetIndex,
-                        target: returnIndex,
-                        type: Transition.RULE,
-                        labels: [{ content: "ε" }],
-                    };
-                    links.push(nodeLink);
-                } else {
-                    nextState = transition.target;
-                }
-
-                if (seenStates.has(nextState)) {
-                    continue;
-                }
-
-                seenStates.add(nextState);
-                pipeline.push(nextState);
-            }
-        }
-
-        return {
-            links,
-            nodes,
-        };
-    }
-
-    /**
-     * Generates strings that are valid input for the managed grammar.
-     *
-     * @param dependencies All source contexts on which this one depends (usually the lexer,
-     *                     if this is a split grammar).
-     * @param rule The rule to generate a sentence for.
-     * @param options The settings controlling the generation.
-     * @param callback A function to call for each generated sentence or an error.
-     */
-    public generateSentence(dependencies: Set<SourceContext>, rule: string,
-        options: ISentenceGenerationOptions,
-        callback: (sentence: string, index: number, isError?: boolean) => void): void {
-        if (!this.isInterpreterDataLoaded) {
-            // Requires a generation run.
-            callback("[No grammar data available]", 0, true);
-
-            return;
-        }
-
-        if (rule.length === 0) {
-            callback("[No rule specified]", 0, true);
-
-            return;
-        }
-
-        const firstChar = rule.charAt(0);
-        const isLexerRule = firstChar === firstChar.toUpperCase();
-        let lexerData: IInterpreterData | undefined;
-        let parserData: IInterpreterData | undefined;
-
-        switch (this.info.type) {
-            case GrammarType.Combined: {
-                lexerData = this.grammarLexerData;
-                parserData = this.grammarParserData;
-                break;
-            }
-
-            case GrammarType.Lexer: {
-                lexerData = this.grammarLexerData;
-                break;
-            }
-            case GrammarType.Parser: {
-                // Get lexer data from dependency.
-                for (const dependency of dependencies) {
-                    if (dependency.info.type === GrammarType.Lexer) {
-                        lexerData = dependency.grammarLexerData;
-                        break;
-                    }
-                }
-                parserData = this.grammarParserData;
-                break;
-            }
-
-            default: {
-                break;
-            }
-        }
-
-        if (!lexerData) { // Lexer data must always exist.
-            callback("[No lexer data available]", 0, true);
-
-            return;
-        }
-
-        if (!isLexerRule && !parserData) { // Parser data is only required for parser sentence generation.
-            callback("[No parser data available]", 0, true);
-
-            return;
-        }
-
-        let start: RuleStartState;
-        if (isLexerRule) {
-            const index = this.grammarLexerRuleMap.get(rule);
-            if (index === undefined) {
-                callback("[Virtual or undefined token]", 0, true);
-
-                return;
-            }
-            start = lexerData.atn.ruleToStartState[index]!;
-        } else {
-            const index = this.grammarParserRuleMap.get(rule);
-            if (index === undefined) {
-                callback("[Undefined rule]", 0, true);
-
-                return;
-            }
-            start = parserData!.atn.ruleToStartState[index]!;
-        }
-
-        const lexerPredicates = this.listActions(CodeActionType.LexerPredicate).map((action) => {
-            return action.description ?? "";
-        });
-        const parserPredicates = this.listActions(CodeActionType.ParserPredicate).map((action) => {
-            return action.description ?? "";
-        });
-
-        let generator: SentenceGenerator;
-        try {
-            generator = new SentenceGenerator(lexerPredicates, parserPredicates, lexerData, parserData,
-                options.actionFile);
-        } catch (e) {
-            callback(String(e), 0, true);
-
-            return;
-        }
-
-        const count = Math.max(options.count ?? 1, 1);
-        for (let i = 0; i < count; ++i) {
-            let sentence: string;
-            try {
-                sentence = generator.generate(options, start, isLexerRule);
-            } catch (e) {
-                callback(String(e), 0, true);
-
-                return;
-            }
-
-            callback(sentence, i);
-        }
-    }
-
-    /**
-     * Testing support: take the input and run it through the lexer interpreter to see if it produces correct tokens.
-     *
-     * @param input The text to lex.
-     * @param actionFile The name of a file that allows executing predicates/actions.
-     *
-     * @returns A tuple with recognized token names and an error message, if an error occurred.
-     */
-    public lexTestInput(input: string, actionFile?: string): [string[], string] {
-        const result: string[] = [];
-        let error = "";
-
-        if (this.grammarLexerData) {
-            let predicateFunction;
-            if (actionFile) {
-                const code = fs.readFileSync(actionFile, { encoding: "utf-8" }) + `
-                const runPredicate = (predicate) => eval(predicate);
-                runPredicate;
-                `;
-
-                predicateFunction = vm.runInNewContext(code) as PredicateFunction;
-            }
-
-            const stream = CharStream.fromString(input);
-            const lexer = new GrammarLexerInterpreter(predicateFunction, this, "<unnamed>",
-                this.grammarLexerData, stream);
-            lexer.removeErrorListeners();
-
-            lexer.addErrorListener(
-                new InterpreterLexerErrorListener((event: string | symbol, ...args: unknown[]): boolean => {
-                    error += (args[0] as string) + "\n";
-
-                    return true;
-                }),
-            );
-            const tokenStream = new CommonTokenStream(lexer);
-            tokenStream.fill();
-
-            for (const token of tokenStream.getTokens()) {
-                const name = lexer.vocabulary.getSymbolicName(token.type) ?? "<unnamed>";
-                result.push(name);
-            }
-        }
-
-        return [result, error];
-    }
-
-    /**
-     * Testing support: take the input and run it through the parser interpreter to see if it is syntactically correct.
-     *
-     * @param input The text to parse.
-     * @param startRule The rule to use for the parse run.
-     * @param actionFile The name of a file that allows executing predicates/actions.
-     *
-     * @returns A list of errors if one occurred.
-     */
-    public parseTestInput(input: string, startRule: string, actionFile?: string): string[] {
-        const errors: string[] = [];
-
-        if (!this.grammarLexerData || !this.grammarParserData) {
-            return ["No interpreter data available"];
-        }
-
-        let predicateFunction;
-        if (actionFile) {
-            const code = fs.readFileSync(actionFile, { encoding: "utf-8" }) + `
-            const runPredicate = (predicate) => eval(predicate);
-            runPredicate;
-            `;
-
-            predicateFunction = vm.runInNewContext(code) as PredicateFunction;
-        }
-
-        const eventSink = (event: string | symbol, ...args: unknown[]): void => {
-            errors.push(args[0] as string);
-        };
-
-        const stream = CharStream.fromString(input);
-        const lexer = new GrammarLexerInterpreter(predicateFunction, this, "<unnamed>", this.grammarLexerData, stream);
-        lexer.removeErrorListeners();
-
-        lexer.addErrorListener(new InterpreterLexerErrorListener(eventSink));
-        const tokenStream = new CommonTokenStream(lexer);
-
-        /*
-        tokenStream.fill();
-        const tokens = tokenStream.getTokens();
-        tokens.forEach((token) => {
-            console.log(token.toString());
-        });
-        // */
-
-        const parser = new GrammarParserInterpreter(eventSink, predicateFunction, this, this.grammarParserData,
-            tokenStream);
-        parser.buildParseTrees = true;
-        parser.removeErrorListeners();
-        parser.addErrorListener(new InterpreterParserErrorListener(eventSink));
-
-        const startRuleIndex = parser.getRuleIndex(startRule);
-        parser.parse(startRuleIndex);
-
-        return errors;
     }
 
     public getSymbolInfo(symbol: string | BaseSymbol): ISymbolInfo | undefined {
@@ -1437,112 +875,6 @@ export class SourceContext implements ISourceContext {
         const formatter = new GrammarFormatter(this.source);
 
         return formatter.formatGrammar(options, start, stop);
-    }
-
-    /**
-     * Loads interpreter data if it exists and sets up the interpreters.
-     *
-     * @param outputDir The path in which the output from the parser generation run, which contains the interpreter
-     *                  data files.
-     *
-     * @returns An empty string if all went fine or the error text, if something went wrong.
-     */
-    public setupInterpreters(outputDir?: string): string {
-        // Load interpreter data if the code generation was successful.
-        // For that we only need the final parser and lexer files, not any imported stuff.
-        // The target path is either the output path (if one was given) or the grammar path.
-        let lexerInterpreterDataFile = "";
-        let parserInterpreterDataFile = "";
-        const baseName = (this.fileName.endsWith(".g4")
-            ? path.basename(this.fileName, ".g4")
-            : path.basename(this.fileName, ".g"));
-        const grammarPath = outputDir?.length ? outputDir : path.dirname(this.fileName);
-
-        switch (this.info.type) {
-            case GrammarType.Combined: {
-                // In a combined grammar the lexer is implicitly extracted and treated as a separate file.
-                // We have no own source context for this case and hence load both lexer and parser data here.
-                parserInterpreterDataFile = path.join(grammarPath, baseName) + ".interp";
-                lexerInterpreterDataFile = path.join(grammarPath, baseName) + "Lexer.interp";
-                break;
-            }
-
-            case GrammarType.Lexer: {
-                lexerInterpreterDataFile = path.join(grammarPath, baseName) + ".interp";
-                break;
-            }
-
-            case GrammarType.Parser: {
-                parserInterpreterDataFile = path.join(grammarPath, baseName) + ".interp";
-                break;
-            }
-
-            default: // Unknown, no data is loaded.
-                break;
-        }
-
-        let errors = "";
-        const grammarStat = fs.statSync(this.fileName);
-        if (fs.existsSync(lexerInterpreterDataFile)) {
-            const lexerStat = fs.statSync(lexerInterpreterDataFile);
-            if (lexerStat.mtimeMs < grammarStat.mtimeMs) {
-                Log.debug(`Lexer interpreter data is older than its grammar file (${lexerInterpreterDataFile})\n`);
-                this.grammarLexerData = undefined;
-                this.grammarLexerRuleMap.clear();
-            } else {
-
-                Log.debug(`Loading lexer interpreter data from ${lexerInterpreterDataFile}`);
-
-                try {
-                    this.grammarLexerData = InterpreterDataReader.parseFile(lexerInterpreterDataFile);
-                    const map = new Map<string, number>();
-                    for (let i = 0; i < this.grammarLexerData.ruleNames.length; ++i) {
-                        map.set(this.grammarLexerData.ruleNames[i], i);
-                    }
-                    this.grammarLexerRuleMap = map;
-                } catch (error) {
-                    errors +=
-                        `Error while reading lexer interpreter data (${lexerInterpreterDataFile}): ${String(error)}\n`;
-                }
-            }
-        } else {
-            if (lexerInterpreterDataFile.length > 0) {
-                Log.debug(`No lexer interpreter data found at ${lexerInterpreterDataFile}`);
-            }
-
-            this.grammarLexerData = undefined;
-            this.grammarLexerRuleMap.clear();
-        }
-
-        if (fs.existsSync(parserInterpreterDataFile)) {
-            const parserStat = fs.statSync(parserInterpreterDataFile);
-            if (parserStat.mtimeMs < grammarStat.mtimeMs) {
-                Log.debug(`Parser interpreter data is older than its grammar file (${parserInterpreterDataFile})\n`);
-                this.grammarParserData = undefined;
-                this.grammarParserRuleMap.clear();
-            } else {
-                Log.debug(`Loading parser interpreter data from ${parserInterpreterDataFile}`);
-
-                try {
-                    this.grammarParserData = InterpreterDataReader.parseFile(parserInterpreterDataFile);
-                    const map = new Map<string, number>();
-                    for (let i = 0; i < this.grammarParserData.ruleNames.length; ++i) {
-                        map.set(this.grammarParserData.ruleNames[i], i);
-                    }
-                    this.grammarParserRuleMap = map;
-                } catch (error) {
-                    errors += "Error while reading parser interpreter data " +
-                        `(${parserInterpreterDataFile}): ` +
-                        `${String(error)}\n`;
-                }
-
-            }
-        } else {
-            this.grammarParserData = undefined;
-            this.grammarParserRuleMap.clear();
-        }
-
-        return errors;
     }
 
     private getGrammarLanguage(): string | undefined {

@@ -6,7 +6,7 @@
 import { defineConfig, ErrorManager, Issue, IssueCode, type IToolMessageOptions } from "@antlr-ng/antlr-ng";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { AntlrFacade } from "../../src/backend/facade.js";
+import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import { GenerationListener } from "../../src/backend/GenerationListener.js";
 import { DiagnosticType } from "../../src/types.js";
 
@@ -14,12 +14,12 @@ describe("GenerationListener", () => {
     const grammarFile = "tests/backend/test-data/errorParser.g4";
     const source = "grammar errorParser;\nstart: MISSING;\nother: start;\n";
 
-    let backend: AntlrFacade;
+    let backend: GrammarBackend;
     let listener: GenerationListener;
     let formatOptions: IToolMessageOptions;
 
     beforeEach(() => {
-        backend = new AntlrFacade(".", process.cwd());
+        backend = new GrammarBackend(".", process.cwd());
         backend.loadGrammar(grammarFile, source);
         formatOptions = defineConfig({}).messageFormatOptions;
 

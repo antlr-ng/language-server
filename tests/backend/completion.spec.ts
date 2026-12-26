@@ -5,11 +5,11 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { AntlrFacade } from "../../src/backend/facade.js";
+import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import { SymbolKind } from "../../src/types.js";
 
 describe("Code Completion", () => {
-    const backend = new AntlrFacade(".", process.cwd());
+    const backend = new GrammarBackend(".", process.cwd());
     const grammarFile = "tests/backend/test-data/completionTest.g4";
     const source = [
         "grammar completionTest;",

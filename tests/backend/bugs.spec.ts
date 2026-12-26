@@ -5,14 +5,14 @@
 
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { AntlrFacade } from "../../src/backend/facade.js";
+import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import { SymbolKind } from "../../src/types.js";
 
 describe("Test for Bugs", () => {
-    let backend: AntlrFacade;
+    let backend: GrammarBackend;
 
     beforeAll(() => {
-        backend = new AntlrFacade(".", process.cwd()); // Search path is cwd for this test.
+        backend = new GrammarBackend(".", process.cwd()); // Search path is cwd for this test.
     });
 
     it("Lexer token in a set-element context", () => {

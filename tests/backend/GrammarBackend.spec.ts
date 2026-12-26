@@ -8,22 +8,22 @@ import * as path from "path";
 
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { AntlrFacade } from "../../src/backend/facade.js";
+import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import { CodeActionType, DiagnosticType, GrammarType, SymbolKind } from "../../src/types.js";
 
-describe("AntlrFacade", () => {
+describe("GrammarBackend", () => {
     const parserFile = "tests/backend/test-data/TParser.g4";
     const lexerFile = "tests/backend/test-data/TLexer.g4";
     const combinedFile = "tests/backend/test-data/t.g4";
 
-    let backend: AntlrFacade;
+    let backend: GrammarBackend;
 
     beforeAll(() => {
-        AntlrFacade.initialize();
+        GrammarBackend.initialize();
     });
 
     beforeEach(() => {
-        backend = new AntlrFacade(".", process.cwd());
+        backend = new GrammarBackend(".", process.cwd());
     });
 
     it("Tracks loaded contexts and reference counts", () => {
@@ -55,7 +55,7 @@ describe("AntlrFacade", () => {
     });
 
     it("Resolves grammar files relative to the extension directory", () => {
-        const nestedBackend = new AntlrFacade(".", path.join(process.cwd(), "tests/backend"));
+        const nestedBackend = new GrammarBackend(".", path.join(process.cwd(), "tests/backend"));
         try {
             nestedBackend.loadGrammar("test-data/TParser.g4");
             expect(nestedBackend.getDiagnostics("test-data/TParser.g4")).toHaveLength(0);
@@ -105,12 +105,6 @@ describe("AntlrFacade", () => {
         });
         expect(backend.getDependencies(combinedFile)).toEqual([]);
         expect(backend.getDependencies("tests/backend/test-data/nonexisting.g4")).toEqual([]);
-
-        // Without a generation run no interpreter data (and hence no metadata) is available.
-        expect(backend.getLexerVocabulary(combinedFile)).toBeUndefined();
-        expect(backend.getRuleList(combinedFile)).toBeUndefined();
-        expect(backend.getChannels(combinedFile)).toBeUndefined();
-        expect(backend.getModes(combinedFile)).toBeUndefined();
 
         backend.releaseGrammar(combinedFile);
         backend.releaseGrammar(parserFile);

@@ -547,7 +547,10 @@ export interface IGrammarInfo {
     unreferencedRules: string[];
 }
 
-/** Interpreter data in a JSON-serializable form, used for ATN graphs, sentence generation and debugging. */
+/**
+ * Interpreter data in a JSON-serializable form, used for ATN graphs, sentence generation and host-side
+ * interpretation.
+ */
 export interface IInterpreterDataSnapshot {
     literalNames: Array<string | null>;
     symbolicNames: Array<string | null>;
