@@ -3,9 +3,7 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
-import type {
-    IGenerationOptions, IRRDDiagramNode, SymbolKind,
-} from "../api/types.js";
+import type { IRRDDiagramNode, SymbolKind } from "../api/types.js";
 
 /** A lexical range with the backend's 1-based rows and 0-based columns. */
 export interface IBackendRange {
@@ -29,8 +27,8 @@ export interface IBackendSymbolInfo {
 }
 
 /**
- * Host-provided backend for language features that still depend on the legacy syntax index and code
- * generation (ADR 0014, phases 4/5). The language service itself does not import backend modules.
+ * Host-provided backend for language features that still depend on the legacy syntax index (ADR 0014, phases 4/5).
+ * The language service itself does not import backend modules.
  */
 export interface IGrammarBackend {
     initialize(baseDir: string, importDir: string): void;
@@ -51,5 +49,4 @@ export interface IGrammarBackend {
     countReferences(fileName: string, symbolName: string): number;
     getCodeCompletionCandidates(fileName: string, column: number, row: number): Promise<IBackendSymbolInfo[]>;
     getRRDScript(fileName: string, rule: string, strip: RegExp, wrapAfter: number): [IRRDDiagramNode, boolean];
-    generate(fileName: string, options: IGenerationOptions): Promise<string[]>;
 }

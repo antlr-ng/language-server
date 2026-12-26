@@ -16,20 +16,16 @@ import { BaseSymbol, CodeCompletionCore } from "antlr4-c3";
 
 import { GrammarFormatter } from "antlr-format";
 
-import { defineConfig, Tool, type ITargetGenerator } from "@antlr-ng/antlr-ng";
-
 import {
     grammarTokens as ANTLRv4Lexer, grammarRules as ANTLRv4Parser, GrammarSyntaxParser,
 } from "../language-service/syntax/GrammarSyntaxParser.js";
 
 import {
-    CodeActionType, DiagnosticType, GrammarType, IContextDetails, IDiagnosticEntry, IFormattingOptions,
-    IGenerationOptions, ISymbolInfo, SymbolKind, type IRRDDiagramNode,
+    CodeActionType, GrammarType, IContextDetails, IFormattingOptions, ISymbolInfo, SymbolKind,
+    type IRRDDiagramNode,
 } from "../types.js";
 
-import { AntlrNgFileSystem } from "./AntlrNgFileSystem.js";
 import { DetailsListener } from "./DetailsListener.js";
-import { GenerationListener } from "./GenerationListener.js";
 import { SVGGenerator } from "./SVGGenerator.js";
 
 import { ContextSymbolTable } from "./ContextSymbolTable.js";
@@ -46,12 +42,6 @@ import { printableUnicodePoints } from "./Unicode.js";
 
 import { getKindFromSymbol, type ISourceContext } from "./helpers.js";
 
-interface ITargetGeneratorConstructor {
-    readonly language: string;
-    readonly languageSpecifiers: string[];
-    new(): ITargetGenerator;
-}
-
 /** One source context per file. Source contexts can reference each other (e.g. for symbol lookups). */
 export class SourceContext implements ISourceContext {
     private static globalSymbols = new ContextSymbolTable("Global Symbols", { allowDuplicateSymbols: false });
@@ -65,9 +55,6 @@ export class SourceContext implements ISourceContext {
         unreferencedRules: [],
         imports: [],
     };
-
-    /* @internal */
-    public diagnostics: IDiagnosticEntry[] = [];
 
     private references: SourceContext[] = []; // Contexts referencing us.
 
@@ -109,16 +96,6 @@ export class SourceContext implements ISourceContext {
 
     private get tokenStream(): CommonTokenStream {
         return this.syntax.tokens;
-    }
-
-    public get hasErrors(): boolean {
-        for (const diagnostic of this.diagnostics) {
-            if (diagnostic.type === DiagnosticType.Error) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     public symbolAtPosition(column: number, row: number, limitToChildren: boolean): ISymbolInfo | undefined {
@@ -631,10 +608,6 @@ export class SourceContext implements ISourceContext {
         return this.info;
     }
 
-    public getDiagnostics(): IDiagnosticEntry[] {
-        return this.diagnostics;
-    }
-
     /**
      * Finds the railroad diagram model for the given rule in this context.
      *
@@ -788,81 +761,6 @@ export class SourceContext implements ISourceContext {
         return [undefined, undefined];
     }
 
-    /**
-     * Generates target files for the grammar managed in this context and all its dependencies with antlr-ng.
-     *
-     * @param dependencies A list of additional grammars which need generation too.
-     * @param options Options to customize the generation process.
-     *
-     * @returns List of names of all participating files.
-     */
-    public async generate(dependencies: Set<SourceContext>, options: IGenerationOptions): Promise<string[]> {
-        const baseDir = options.baseDir?.length ? options.baseDir : process.cwd();
-
-        dependencies.add(this);
-
-        const fileList: string[] = [];
-        const grammarFiles: string[] = [];
-        const sourceOverrides = new Map<string, string>();
-        for (const dependency of dependencies) {
-            const resolvedFileName = path.resolve(baseDir, dependency.fileName);
-            fileList.push(dependency.fileName);
-            grammarFiles.push(resolvedFileName);
-            sourceOverrides.set(resolvedFileName, dependency.sourceText);
-        }
-
-        const outputDir = options.outputDir?.length
-            ? path.resolve(baseDir, options.outputDir)
-            : path.dirname(path.resolve(baseDir, this.fileName));
-        const grammarLanguage = this.getGrammarLanguage();
-        const language = options.language?.length ? options.language : grammarLanguage ?? "Java";
-        const generators = await this.createTargetGenerators(language);
-        const libDir = options.libDir?.length ? path.resolve(baseDir, options.libDir) : baseDir;
-
-        const tool = new Tool(new AntlrNgFileSystem(sourceOverrides));
-        const listener = new GenerationListener(dependencies, tool.errorManager, baseDir);
-        tool.errorManager.addListener(listener);
-
-        const generateListener = options.listeners === undefined || options.listeners;
-        const generateVisitor = options.visitors === true;
-        const needsDeclarationFile = generators.some((generator) => {
-            return generator.needsDeclarationFile === true;
-        });
-
-        const configuration = defineConfig({
-            grammarFiles,
-            lib: libDir,
-            generationOptions: {
-                outputDirectory: outputDir,
-                generateListener,
-                generateVisitor,
-                generateBaseListener: true,
-                generateBaseVisitor: true,
-                generateInterpreterData: true,
-                generateDeclarationFile: needsDeclarationFile,
-                package: options.package ?? "",
-            },
-            generators,
-            grammarOptions: options.language?.length || grammarLanguage === undefined ? { language } : undefined,
-        });
-
-        try {
-            tool.generate(configuration);
-        } catch (error) {
-            if (error instanceof Error) {
-                throw new Error(error.message, { cause: error });
-            }
-
-            throw new Error(String(error), { cause: error });
-        }
-
-        if (listener.toolErrors.length > 0) {
-            throw new Error(listener.toolErrors.join("\n"));
-        }
-
-        return fileList;
-    }
-
     public getSymbolInfo(symbol: string | BaseSymbol): ISymbolInfo | undefined {
         return this.symbolTable.getSymbolInfo(symbol);
     }
@@ -875,66 +773,6 @@ export class SourceContext implements ISourceContext {
         const formatter = new GrammarFormatter(this.source);
 
         return formatter.formatGrammar(options, start, stop);
-    }
-
-    private getGrammarLanguage(): string | undefined {
-        if (!this.tree) {
-            return undefined;
-        }
-
-        for (const prequel of BackendUtils.childContexts(this.tree, ANTLRv4Parser.RULE_prequelConstruct)) {
-            const optionsSpec = BackendUtils.childContext(prequel, ANTLRv4Parser.RULE_optionsSpec);
-            if (!optionsSpec) {
-                continue;
-            }
-
-            for (const option of BackendUtils.childContexts(optionsSpec, ANTLRv4Parser.RULE_option)) {
-                const identifier = BackendUtils.childContext(option, ANTLRv4Parser.RULE_identifier);
-                if (identifier?.getText() === "language") {
-                    return BackendUtils.childContext(option, ANTLRv4Parser.RULE_optionValue)?.getText();
-                }
-            }
-        }
-
-        return undefined;
-    }
-
-    private async createTargetGenerators(language: string): Promise<ITargetGenerator[]> {
-        if (language.toLowerCase() === "none") {
-            return [];
-        }
-
-        const [generatorsModule, typeScriptGeneratorModule] = await Promise.all([
-            import("@antlr-ng/antlr-ng-default-generators"),
-            import("./NullableContextTypeScriptTargetGenerator.js"),
-        ]);
-        const constructors: ITargetGeneratorConstructor[] = [
-            generatorsModule.JavaTargetGenerator,
-            generatorsModule.CppTargetGenerator,
-            generatorsModule.CSharpTargetGenerator,
-            generatorsModule.DartTargetGenerator,
-            generatorsModule.GoTargetGenerator,
-            generatorsModule.PHPTargetGenerator,
-            generatorsModule.Python3TargetGenerator,
-            generatorsModule.SwiftTargetGenerator,
-            typeScriptGeneratorModule.NullableContextTypeScriptTargetGenerator,
-        ];
-        const name = language.toLowerCase();
-        const constructor = constructors.find((candidate) => {
-            return candidate.language.toLowerCase() === name
-                || candidate.languageSpecifiers.some((specifier) => {
-                    return specifier.toLowerCase() === name;
-                });
-        });
-
-        if (constructor) {
-            return [new constructor()];
-        }
-
-        // Let antlr-ng report the unsupported language with the list of available target generators.
-        return constructors.map((candidate) => {
-            return new candidate();
-        });
     }
 
     /**

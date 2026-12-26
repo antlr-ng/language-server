@@ -4,10 +4,9 @@
  */
 
 import type {
-    CodeActionType, IAnalysisChangedEvent, IAnalysisSnapshot, IGenerationOptions, IGenerationResult, IGrammarInfo,
-    ICancellationToken, IImprovement, IPosition, IRefactoringRequest, IRefactoringResult, IRailroadDiagramOptions,
-    IRailroadDiagramResult, IRange, IRuleAtPosition, ISentenceGenerationOptions, IServiceCapabilities, ISymbolInfo,
-    ITextEdit, IWorkspaceEdit,
+    CodeActionType, IAnalysisChangedEvent, IAnalysisSnapshot, IGrammarInfo, ICancellationToken, IImprovement,
+    IPosition, IRefactoringRequest, IRefactoringResult, IRailroadDiagramOptions, IRailroadDiagramResult, IRange,
+    IRuleAtPosition, ISentenceGenerationOptions, ISymbolInfo, ITextEdit, IWorkspaceEdit,
 } from "../api/types.js";
 
 export type LspId = number | string;
@@ -272,9 +271,6 @@ export interface LspServerCapabilities {
         interFileDependencies: boolean;
         workspaceDiagnostics: boolean;
     };
-    experimental: {
-        antlr: IServiceCapabilities;
-    };
 }
 
 export interface LspInitializeResult {
@@ -282,11 +278,6 @@ export interface LspInitializeResult {
     serverInfo: {
         name: string;
     };
-}
-
-export interface LspProgressParams {
-    token: LspId;
-    value: unknown;
 }
 
 export interface IAntlrUriParams {
@@ -334,18 +325,11 @@ export interface IAntlrGenerateSentencesParams {
     options?: ISentenceGenerationOptions;
 }
 
-export interface IAntlrGenerateParams {
-    uri: string;
-    options: IGenerationOptions;
-    workDoneToken?: LspId;
-}
-
 export interface IAntlrRefactoringParams {
     uri: string;
     request: IRefactoringRequest;
 }
 
-export type LspGenerationResult = IGenerationResult;
 export type LspCodeActionResult = LspCodeAction[];
 export type LspRefactoringResult = IRefactoringResult;
 export type LspImprovement = IImprovement;

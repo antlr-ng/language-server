@@ -11,7 +11,6 @@ import { DiagnosticSeverity, type ICancellationToken, type IDiagnostic } from ".
 import type { IGrammarModel } from "./GrammarModel.js";
 import { GrammarModelBuilder } from "./GrammarModelBuilder.js";
 import { NodeFileSystem } from "./NodeFileSystem.js";
-import { defaultTargetLanguageNames, isDefaultTargetLanguage } from "./target-generators.js";
 
 /** Input for an antlr-ng analysis run. */
 export interface IAntlrNgAnalysisRequest {
@@ -111,50 +110,6 @@ export class AntlrNgAnalyzer {
         return path.normalize(lhs).replaceAll("\\", "/") === path.normalize(rhs).replaceAll("\\", "/");
     }
 
-    private static addTargetLanguageDiagnostics(grammars: Grammar[], diagnosticsByFile: Map<string, IDiagnostic[]>,
-        baseDir: string): void {
-        const seen = new Set<string>();
-        for (const grammar of grammars) {
-            if (grammar.originalGrammar) {
-                continue;
-            }
-
-            const language = grammar.getOptionString("language");
-            if (!language || language.toLowerCase() === "none" || isDefaultTargetLanguage(language)) {
-                continue;
-            }
-
-            const fileName = path.resolve(baseDir, grammar.fileName);
-            const key = `${fileName}:${language}`;
-            if (seen.has(key)) {
-                continue;
-            }
-            seen.add(key);
-
-            const token = grammar.ast.getOptionAST("language")?.token;
-            const row = token && token.line > 0 ? token.line : 1;
-            const column = token && token.column >= 0 ? token.column : 0;
-            const available = defaultTargetLanguageNames().join(", ");
-            const diagnostic: IDiagnostic = {
-                range: {
-                    start: { line: row - 1, character: column },
-                    end: { line: row - 1, character: column + (token?.text?.length ?? language.length) },
-                },
-                severity: DiagnosticSeverity.Error,
-                message: `No target generator is available for language "${language}". Target generators can be ` +
-                    `installed separately if one exists for this language (default generators: ${available}).`,
-                source: "antlr-ng",
-            };
-
-            let diagnostics = diagnosticsByFile.get(fileName);
-            if (!diagnostics) {
-                diagnostics = [];
-                diagnosticsByFile.set(fileName, diagnostics);
-            }
-            diagnostics.push(diagnostic);
-        }
-    }
-
     /**
      * Runs the fast analysis phase: grammar processing and diagnostics, without building the derived grammar model.
      *
@@ -205,10 +160,6 @@ export class AntlrNgAnalyzer {
             }
 
             diagnostics.push(AntlrNgAnalyzer.mapIssue(issue));
-        }
-
-        if (!token?.isCancellationRequested) {
-            AntlrNgAnalyzer.addTargetLanguageDiagnostics(result.grammars, diagnosticsByFile, request.baseDir);
         }
 
         return {

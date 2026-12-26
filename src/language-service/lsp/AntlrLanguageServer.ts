@@ -11,11 +11,11 @@ import { CodeActionType, SymbolKind } from "../api/enums.js";
 import {
     DiagnosticSeverity, type ICancellationToken, type ICodeAction, type ICodeActionContext, type ICombineGrammarRequest,
     type ICompletionItem, type IDiagnostic, type IDiagnosticsChangedEvent, type IExtractRuleRequest,
-    type IExtractRulesToGrammarRequest, type IFormattingOptions, type IGenerationOptions, type IGenerationResult,
+    type IExtractRulesToGrammarRequest, type IFormattingOptions,
     type IGrammarConversionOptions, type IGrammarConversionResult, type IImprovement, type IInitializationOptions,
     type IInitializeParams, type IInlineRuleRequest, type ILeftRecursionConversionRequest, type ILeftRecursionPredicate,
     type ILexTestResult, type IParseTestResult, type IPosition, type IPrecedenceOperator, type IPrecedenceTable,
-    type IPrecedenceTableRequest, type IProgressReporter, type IRailroadDiagramOptions, type IRailroadDiagramResult,
+    type IPrecedenceTableRequest, type IRailroadDiagramOptions, type IRailroadDiagramResult,
     type IRange, type IRefactoringRequest, type IRefactoringResult, type IRuleAtPosition, type IRuleMappings,
     type ISentenceGenerationOptions, type ISplitGrammarRequest, type ISymbolInfo, type ITextDocumentContentChange,
     type IWorkspaceEdit,
@@ -25,7 +25,7 @@ import { LspError } from "./LspError.js";
 import {
     LspCompletionItemKind, LspSymbolKind, LspTextDocumentSyncKind, type ILspMessageConnection, type LspCodeAction,
     type LspCompletionItem, type LspDiagnostic, type LspDocumentDiagnosticReport, type LspDocumentSymbol, type LspHover,
-    type LspInitializeResult, type LspLocation, type LspProgressParams, type LspPublishDiagnosticsParams,
+    type LspInitializeResult, type LspLocation, type LspPublishDiagnosticsParams,
     type LspTextEdit, type LspWorkspaceEdit,
 } from "./LspTypes.js";
 
@@ -247,45 +247,6 @@ export class AntlrLanguageServer {
         return result;
     }
 
-    private static generationOptions(value: unknown, context: string): IGenerationOptions {
-        const record = AntlrLanguageServer.optionalRecord(value, context);
-        const result: IGenerationOptions = {};
-        if (!record) {
-            return result;
-        }
-
-        const baseDir = AntlrLanguageServer.optionalString(record.baseDir, context);
-        if (baseDir !== undefined) {
-            result.baseDir = baseDir;
-        }
-        const libDir = AntlrLanguageServer.optionalString(record.libDir, context);
-        if (libDir !== undefined) {
-            result.libDir = libDir;
-        }
-        const outputDir = AntlrLanguageServer.optionalString(record.outputDir, context);
-        if (outputDir !== undefined) {
-            result.outputDir = outputDir;
-        }
-        const packageName = AntlrLanguageServer.optionalString(record.package, context);
-        if (packageName !== undefined) {
-            result.package = packageName;
-        }
-        const language = AntlrLanguageServer.optionalString(record.language, context);
-        if (language !== undefined) {
-            result.language = language;
-        }
-        const listeners = AntlrLanguageServer.optionalBoolean(record.listeners, context);
-        if (listeners !== undefined) {
-            result.listeners = listeners;
-        }
-        const visitors = AntlrLanguageServer.optionalBoolean(record.visitors, context);
-        if (visitors !== undefined) {
-            result.visitors = visitors;
-        }
-
-        return result;
-    }
-
     private static railroadOptions(value: unknown, context: string): IRailroadDiagramOptions {
         const record = AntlrLanguageServer.optionalRecord(value, context);
         const result: IRailroadDiagramOptions = {};
@@ -406,17 +367,6 @@ export class AntlrLanguageServer {
         }
 
         throw new LspError(-32602, `Invalid code action type for ${context}.`);
-    }
-
-    private static progressToken(value: unknown, context: string): number | string | undefined {
-        if (value === undefined || value === null) {
-            return undefined;
-        }
-        if (typeof value !== "number" && typeof value !== "string") {
-            throw new LspError(-32602, `Parameter for ${context} must be a progress token.`);
-        }
-
-        return value;
     }
 
     private static mapDiagnostic(diagnostic: IDiagnostic): LspDiagnostic {
@@ -996,9 +946,6 @@ export class AntlrLanguageServer {
         this.connection.onRequest("antlr/generateSentences", (params) => {
             return this.generateSentences(params);
         });
-        this.connection.onRequest("antlr/generate", (params, token) => {
-            return this.generate(params, token);
-        });
         this.connection.onRequest("antlr/getRefactoringEdits", (params) => {
             return this.refactoringEdits(params);
         });
@@ -1070,7 +1017,7 @@ export class AntlrLanguageServer {
             initParams.initializationOptions = initializationOptions;
         }
 
-        const result = await this.service.initialize(initParams);
+        await this.service.initialize(initParams);
 
         return {
             capabilities: {
@@ -1092,9 +1039,6 @@ export class AntlrLanguageServer {
                 diagnosticProvider: {
                     interFileDependencies: true,
                     workspaceDiagnostics: false,
-                },
-                experimental: {
-                    antlr: result.capabilities,
                 },
             },
             serverInfo: {
@@ -1545,46 +1489,5 @@ export class AntlrLanguageServer {
         }
 
         return sentences;
-    }
-
-    private async generate(params: unknown, token: ICancellationToken): Promise<IGenerationResult> {
-        const context = "antlr/generate";
-        const record = AntlrLanguageServer.record(params, context);
-        const uri = AntlrLanguageServer.uriField(record, context);
-        const options = AntlrLanguageServer.generationOptions(record.options, context);
-        const workDoneToken = AntlrLanguageServer.progressToken(record.workDoneToken, context);
-        if (!this.service.generate) {
-            throw new LspError(-32601, "Target code generation is not available.");
-        }
-        const generate = this.service.generate.bind(this.service);
-
-        if (workDoneToken !== undefined) {
-            this.reportProgress(workDoneToken, {
-                kind: "begin",
-                title: "Generating parser files",
-            });
-        }
-
-        const progress: IProgressReporter | undefined = workDoneToken === undefined ? undefined : {
-            report: (message: string): void => {
-                this.reportProgress(workDoneToken, {
-                    kind: "report",
-                    message,
-                });
-            },
-        };
-
-        try {
-            return await generate(uri, options, progress, token);
-        } finally {
-            if (workDoneToken !== undefined) {
-                this.reportProgress(workDoneToken, { kind: "end" });
-            }
-        }
-    }
-
-    private reportProgress(token: number | string, value: unknown): void {
-        const params: LspProgressParams = { token, value };
-        this.connection.sendNotification("$/progress", params);
     }
 }

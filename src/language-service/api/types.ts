@@ -9,16 +9,6 @@ import type { GrammarType, SymbolKind } from "./enums.js";
 export type * from "./rrd-types.js";
 export { CodeActionKind, CodeActionType, GrammarType, RefactoringCommand, SymbolKind } from "./enums.js";
 
-export interface IGenerationOptions {
-    baseDir?: string;
-    libDir?: string;
-    outputDir?: string;
-    package?: string;
-    language?: string;
-    listeners?: boolean;
-    visitors?: boolean;
-}
-
 export interface ISentenceGenerationOptions {
     count?: number;
     convergenceFactor?: number;
@@ -139,10 +129,6 @@ export interface ICancellationToken {
     onCancellationRequested(listener: () => void): IDisposable;
 }
 
-export interface IProgressReporter {
-    report(message: string): void;
-}
-
 export interface IInitializationOptions {
     /** Base folder for resolving relative grammar paths and file URIs. */
     baseDir?: string;
@@ -154,15 +140,6 @@ export interface IInitializationOptions {
 export interface IInitializeParams {
     rootUri?: string;
     initializationOptions?: IInitializationOptions;
-}
-
-export interface IServiceCapabilities {
-    /** The service can run target code generation on explicit request. */
-    generation: boolean;
-}
-
-export interface IInitializeResult {
-    capabilities: IServiceCapabilities;
 }
 
 export interface IAntlrSettings {
@@ -614,8 +591,4 @@ export interface ILexTestResult {
 
 export interface IParseTestResult {
     errors: string[];
-}
-
-export interface IGenerationResult {
-    affectedFiles: string[];
 }

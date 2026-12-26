@@ -8,8 +8,7 @@ import * as path from "path";
 
 /** Import modules that depend on these enums after their definition, to allow for static initializations. */
 import {
-    CodeActionType, IContextDetails, IDiagnosticEntry, IFormattingOptions, IGenerationOptions, ISelfDiagnostics,
-    ISymbolInfo, type IRRDDiagramNode,
+    CodeActionType, IContextDetails, IFormattingOptions, ISelfDiagnostics, ISymbolInfo, type IRRDDiagramNode,
 } from "../types.js";
 import type { IGrammarBackend } from "../language-service/local/GrammarBackend.js";
 import { SourceContext } from "./SourceContext.js";
@@ -188,12 +187,6 @@ export class GrammarBackend implements IGrammarBackend {
         return context.getCodeCompletionCandidates(column, row);
     }
 
-    public getDiagnostics(fileName: string): IDiagnosticEntry[] {
-        const context = this.getContext(fileName);
-
-        return context.getDiagnostics();
-    }
-
     public ruleFromPosition(fileName: string, column: number, row: number): [string | undefined, number | undefined] {
         const context = this.getContext(fileName);
 
@@ -266,25 +259,11 @@ export class GrammarBackend implements IGrammarBackend {
         return context.getRRDScript(rule, strip, wrapAfter);
     }
 
-    public generate(fileName: string, options: IGenerationOptions): Promise<string[]> {
-        const context = this.getContext(fileName);
-        const dependencies = new Set<SourceContext>();
-        this.pushDependencyFiles(this.sourceContexts.get(fileName)!, dependencies);
-
-        return context.generate(dependencies, options);
-    }
-
     public formatGrammar(fileName: string, options: IFormattingOptions, start: number,
         stop: number): [string, number, number] {
         const context = this.getContext(fileName);
 
         return context.formatGrammar(options, start, stop);
-    }
-
-    public hasErrors(fileName: string): boolean {
-        const context = this.getContext(fileName);
-
-        return context.hasErrors;
     }
 
     public getContextDetails(fileName: string): IContextDetails {

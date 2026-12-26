@@ -13,9 +13,8 @@ import { describe, expect, it, vi } from "vitest";
 import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import {
     CodeActionKind, CodeActionType, DiagnosticSeverity, GrammarType, IAnalysisChangedEvent, ICancellationToken,
-    ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IGenerationOptions, IGrammarInfo, IProgressReporter,
-    IRailroadDiagramResult, IRange, ISentenceGenerationOptions, ISymbolInfo, ITextEdit, IWorkspaceEdit, SymbolKind,
-    type IAntlrLanguageService,
+    ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IGrammarInfo, IRailroadDiagramResult, IRange,
+    ISentenceGenerationOptions, ISymbolInfo, ITextEdit, IWorkspaceEdit, SymbolKind, type IAntlrLanguageService,
 } from "../../src/language-service/api/index.js";
 import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
 import { AntlrLanguageServer } from "../../src/language-service/lsp/AntlrLanguageServer.js";
@@ -155,14 +154,14 @@ const createConnection = (): ITestConnection => {
     };
 };
 
-const createService = (includeGenerate = true) => {
+const createService = () => {
     const diagnosticsEmitter = new EventEmitter<IDiagnosticsChangedEvent>();
     const analysisEmitter = new EventEmitter<IAnalysisChangedEvent>();
     const service = {
         onDidChangeDiagnostics: diagnosticsEmitter.event,
         onDidChangeAnalysis: analysisEmitter.event,
         initialize: vi.fn(() => {
-            return resolved({ capabilities: { generation: true } });
+            return resolved(undefined);
         }),
         configure: vi.fn(),
         dispose: vi.fn(),
@@ -315,14 +314,6 @@ const createService = (includeGenerate = true) => {
                 },
             };
         }),
-        ...(includeGenerate ? {
-            generate: vi.fn((targetUri: string, _options: IGenerationOptions, progress?: IProgressReporter,
-                _token?: ICancellationToken) => {
-                progress?.report("Generating parser files...");
-
-                return resolved({ affectedFiles: [targetUri] });
-            }),
-        } : {}),
     } satisfies IAntlrLanguageService;
 
     return { service, diagnosticsEmitter, analysisEmitter };
@@ -404,9 +395,6 @@ describe("AntlrLanguageServer", () => {
             diagnosticProvider: {
                 interFileDependencies: true,
                 workspaceDiagnostics: false,
-            },
-            experimental: {
-                antlr: { generation: true },
             },
         });
 
@@ -935,11 +923,10 @@ describe("AntlrLanguageServer", () => {
         server.dispose();
     });
 
-    it("Maps custom test, sentence and generation requests", async () => {
+    it("Maps custom test and sentence requests", async () => {
         const connection = createConnection();
         const { service } = createService();
         const server = new AntlrLanguageServer(service, connection);
-        const token = new CancellationToken();
 
         expect(await connection.request("antlr/lexTestInput", {
             uri,
@@ -995,67 +982,12 @@ describe("AntlrLanguageServer", () => {
         })).toEqual(["one", "two"]);
         expect(service.generateSentences).toHaveBeenLastCalledWith(uri, "rule", { count: 1 });
 
-        const generationOptions: IGenerationOptions = {
-            baseDir: "/base",
-            libDir: "/lib",
-            outputDir: "/out",
-            package: "pkg",
-            language: "CSharp",
-            listeners: false,
-            visitors: true,
-        };
-        vi.mocked(service.generate!).mockImplementationOnce((targetUri: string, options: IGenerationOptions,
-            progress?: IProgressReporter, requestToken?: ICancellationToken) => {
-            expect(options).toEqual(generationOptions);
-            expect(requestToken).toBe(token);
-            progress?.report("Generating parser files...");
-
-            return resolved({ affectedFiles: [targetUri] });
-        });
-
-        expect(await connection.request("antlr/generate", {
-            uri,
-            options: generationOptions,
-            workDoneToken: "generation",
-        }, token)).toEqual({ affectedFiles: [uri] });
-        expect(connection.notifications).toEqual([
-            {
-                method: "$/progress",
-                params: {
-                    token: "generation",
-                    value: { kind: "begin", title: "Generating parser files" },
-                },
-            },
-            {
-                method: "$/progress",
-                params: {
-                    token: "generation",
-                    value: { kind: "report", message: "Generating parser files..." },
-                },
-            },
-            {
-                method: "$/progress",
-                params: {
-                    token: "generation",
-                    value: { kind: "end" },
-                },
-            },
-        ]);
-
-        connection.notifications.length = 0;
-        expect(await connection.request("antlr/generate", {
-            uri,
-            options: {},
-        })).toEqual({ affectedFiles: [uri] });
-        expect(await connection.request("antlr/generate", { uri })).toEqual({ affectedFiles: [uri] });
-        expect(connection.notifications).toHaveLength(0);
-
         server.dispose();
     });
 
-    it("Rejects unavailable generation and invalid parameters with LSP errors", async () => {
+    it("Rejects invalid parameters with LSP errors", async () => {
         const connection = createConnection();
-        const { service } = createService(false);
+        const { service } = createService();
         const server = new AntlrLanguageServer(service, connection);
 
         await expect(connection.request("initialize", null)).rejects.toMatchObject({ code: -32602 });
@@ -1088,11 +1020,6 @@ describe("AntlrLanguageServer", () => {
             uri,
             type: "GlobalNamed",
         })).rejects.toMatchObject({ code: -32602 });
-        await expect(connection.request("antlr/generate", {
-            uri,
-            options: {},
-            workDoneToken: { invalid: true },
-        })).rejects.toMatchObject({ code: -32602 });
         await expect(connection.request("antlr/generateSentences", {
             uri,
             rule: "rule",
@@ -1103,13 +1030,6 @@ describe("AntlrLanguageServer", () => {
             rule: "rule",
             options: { ruleMappings: { A: [42] } },
         })).rejects.toMatchObject({ code: -32602 });
-        await expect(connection.request("antlr/generate", {
-            uri,
-            options: {},
-        })).rejects.toMatchObject({
-            code: -32601,
-            message: "Target code generation is not available.",
-        });
         expect(() => {
             connection.notify("textDocument/didOpen", {});
         }).toThrow(LspError);

@@ -7,8 +7,8 @@ import type { GrammarType, SymbolKind } from "./language-service/api/enums.js";
 
 export { CodeActionType, GrammarType, SymbolKind } from "./language-service/api/enums.js";
 export type {
-    IATNGraphData, IATNLink, IATNNode, IFormattingOptions, IGenerationOptions, IRRDNode, IRRDDiagramNode,
-    IRuleMappings, ISentenceGenerationOptions, PredicateFunction,
+    IATNGraphData, IATNLink, IATNNode, IFormattingOptions, IRRDNode, IRRDDiagramNode, IRuleMappings,
+    ISentenceGenerationOptions, PredicateFunction,
 } from "./language-service/api/types.js";
 
 /** Multiple symbol kinds can be involved in a symbol lookup. */
@@ -43,21 +43,6 @@ export interface ISymbolInfo {
 
     /** Used for code completion. Provides a small description for certain symbols. */
     description?: string;
-}
-
-/** Diagnostic severity levels of the backend. */
-export enum DiagnosticType {
-    Hint,
-    Info,
-    Warning,
-    Error,
-}
-
-/** One diagnostic entry produced by a backend generation run. */
-export interface IDiagnosticEntry {
-    type: DiagnosticType;
-    message: string;
-    range: ILexicalRange;
 }
 
 /** Grammar details reported by the backend. */

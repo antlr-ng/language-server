@@ -6,13 +6,11 @@
 import type {
     CodeActionType, IAnalysisChangedEvent, IAnalysisSnapshot, IAntlrSettings, ICancellationToken, ICodeAction,
     ICodeActionContext, ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IEvent, IFormattingOptions,
-    IGenerationOptions, IGenerationResult, IGrammarConversionOptions, IGrammarConversionResult, IGrammarInfo,
-    IImprovement, IInitializeParams, IInitializeResult,
-    ILeftRecursionPredicate, ILexTestResult, ILocation, IParseTestResult, IPosition, IPrecedenceTable,
-    IProgressReporter, IRailroadDiagramOptions,
-    IRailroadDiagramResult, IRefactoringRequest, IRefactoringResult, IRuleAtPosition, IRange,
-    ISentenceGenerationOptions, ISymbolInfo, ITextDocumentContentChange, ITextDocumentIdentifier,
-    ITextDocumentItem, ITextEdit, IVersionedTextDocumentIdentifier, IWorkspaceEdit,
+    IGrammarConversionOptions, IGrammarConversionResult, IGrammarInfo,
+    IImprovement, IInitializeParams, ILeftRecursionPredicate, ILexTestResult, ILocation, IParseTestResult, IPosition,
+    IPrecedenceTable, IRailroadDiagramOptions, IRailroadDiagramResult, IRefactoringRequest, IRefactoringResult,
+    IRuleAtPosition, IRange, ISentenceGenerationOptions, ISymbolInfo, ITextDocumentContentChange,
+    ITextDocumentIdentifier, ITextDocumentItem, ITextEdit, IVersionedTextDocumentIdentifier, IWorkspaceEdit,
 } from "./types.js";
 
 /**
@@ -23,7 +21,7 @@ import type {
  * standalone server process.
  */
 export interface IAntlrLanguageService {
-    initialize(params: IInitializeParams): Promise<IInitializeResult>;
+    initialize(params: IInitializeParams): Promise<void>;
     configure(settings: IAntlrSettings): void;
     dispose(): void;
 
@@ -75,7 +73,4 @@ export interface IAntlrLanguageService {
     lexTestInput(uri: string, input: string, actionFile?: string): Promise<ILexTestResult>;
     parseTestInput(uri: string, input: string, startRule: string, actionFile?: string): Promise<IParseTestResult>;
     generateSentences(uri: string, rule: string, options: ISentenceGenerationOptions): AsyncIterable<string>;
-
-    generate?(uri: string, options: IGenerationOptions, progress?: IProgressReporter,
-        token?: ICancellationToken): Promise<IGenerationResult>;
 }

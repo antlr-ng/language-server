@@ -8,7 +8,6 @@ const nodeBuiltins = builtinModules.flatMap((moduleName) => {
 
 const runtimeDependencies = [
     "@antlr-ng/antlr-ng",
-    "@antlr-ng/antlr-ng-default-generators",
     "@unicode/unicode-18.0.0",
     "antlr-format",
     "antlr4-c3",

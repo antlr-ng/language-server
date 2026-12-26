@@ -22,14 +22,12 @@ import type { IAntlrLanguageService } from "./api/IAntlrLanguageService.js";
 import {
     AnalysisState, CodeActionType, DiagnosticSeverity, GrammarType, IAnalysisChangedEvent, IAnalysisSnapshot,
     IAntlrSettings, ICancellationToken, ICodeAction, ICodeActionContext, ICompletionItem, IDefinition, IDiagnostic,
-    IDiagnosticsChangedEvent, IEvent, IFormattingOptions, IGenerationOptions, IGenerationResult,
-    IGrammarConversionOptions, IGrammarConversionResult, IGrammarInfo, IImprovement, IInitializeParams,
-    IInitializeResult, IInterpreterDataSnapshot, ILeftRecursionPredicate,
-    ILexTestResult, ILocation, IParseTestResult, IPosition, IPrecedenceTable, IProgressReporter,
-    IRefactoringRequest, IRefactoringResult, IRailroadDiagramOptions,
-    IRailroadDiagramResult, IRange, IRuleAtPosition, IRRDDiagramNode, ISentenceGenerationOptions, ISymbolInfo,
-    ITextDocumentContentChange, ITextDocumentIdentifier, ITextDocumentItem, ITextEdit,
-    IVersionedTextDocumentIdentifier, IVocabularyInfo, IWorkspaceEdit, SymbolKind,
+    IDiagnosticsChangedEvent, IEvent, IFormattingOptions, IGrammarConversionOptions, IGrammarConversionResult,
+    IGrammarInfo, IImprovement, IInitializeParams, IInterpreterDataSnapshot, ILeftRecursionPredicate,
+    ILexTestResult, ILocation, IParseTestResult, IPosition, IPrecedenceTable, IRefactoringRequest,
+    IRefactoringResult, IRailroadDiagramOptions, IRailroadDiagramResult, IRange, IRuleAtPosition, IRRDDiagramNode,
+    ISentenceGenerationOptions, ISymbolInfo, ITextDocumentContentChange, ITextDocumentIdentifier, ITextDocumentItem,
+    ITextEdit, IVersionedTextDocumentIdentifier, IVocabularyInfo, IWorkspaceEdit, SymbolKind,
 } from "./api/types.js";
 import { LegacyAntlrConverter } from "./conversion/LegacyAntlrConverter.js";
 import type {
@@ -42,8 +40,8 @@ import { DocumentStore } from "./workspace/DocumentStore.js";
 import { positionAt, rangeOffset } from "./workspace/ls-utilities.js";
 
 /**
- * In-process implementation of the language service. Grammar analysis runs in process with antlr-ng; features
- * that still use the legacy syntax index or target generation delegate to an injected grammar backend.
+ * Grammar language service implementation. Grammar analysis runs in process with antlr-ng; features that still use
+ * the legacy syntax index delegate to an injected grammar backend.
  *
  * Positions are converted between the backend's 1-based rows / 0-based columns and the 0-based LSP positions
  * used by the API.
@@ -152,7 +150,7 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         return this.analysisEmitter.event;
     }
 
-    public initialize(params: IInitializeParams): Promise<IInitializeResult> {
+    public initialize(params: IInitializeParams): Promise<void> {
         const options = params.initializationOptions;
         if (options?.baseDir) {
             this.baseDir = path.resolve(options.baseDir);
@@ -169,7 +167,7 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         this.dependenciesByDocument.clear();
         this.dependentAnalyses.clear();
 
-        return Promise.resolve({ capabilities: { generation: true } });
+        return Promise.resolve();
     }
 
     public configure(settings: IAntlrSettings): void {
@@ -739,30 +737,6 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         const sentences = AnalysisInterpreter.generateSentences(snapshots.lexer, snapshots.parser, rule, options);
 
         return this.createSentenceIterable(sentences);
-    }
-
-    public async generate(uri: string, options: IGenerationOptions, progress?: IProgressReporter,
-        token?: ICancellationToken): Promise<IGenerationResult> {
-        this.throwIfCancelled(token);
-        const filePath = this.ensureLoaded(uri);
-        if (!filePath) {
-            throw new Error(`Grammar not available: ${uri}`);
-        }
-
-        progress?.report("Generating parser files...");
-        const affectedFiles = await this.backend.generate(filePath, options);
-        this.throwIfCancelled(token);
-        progress?.report("Generation finished.");
-
-        for (const document of this.documentStore.all()) {
-            this.analyzeNow(document.uri, document.version);
-        }
-
-        return {
-            affectedFiles: affectedFiles.map((file) => {
-                return this.uriFor(file);
-            }),
-        };
     }
 
     private createAnalysisSnapshot(uri: string, token: ICancellationToken | undefined,

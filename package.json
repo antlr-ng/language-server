@@ -37,7 +37,6 @@
     },
     "dependencies": {
         "@antlr-ng/antlr-ng": "2.1.0",
-        "@antlr-ng/antlr-ng-default-generators": "2.0.0",
         "@unicode/unicode-18.0.0": "2.1.1",
         "antlr-format": "2.1.5",
         "antlr4-c3": "3.5.1",

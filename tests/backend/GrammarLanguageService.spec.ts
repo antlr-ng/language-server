@@ -299,15 +299,13 @@ describe("GrammarLanguageService", () => {
     });
 
     it("Maps antlr-ng diagnostics to 0-based LSP diagnostics and fires events", async () => {
-        const outputDir = "generated-language-service-diagnostics";
-        const uri = openGrammar(tGrammar);
         const events: IDiagnosticsChangedEvent[] = [];
         const disposable = service.onDidChangeDiagnostics((event) => {
             events.push(event);
         });
+        const uri = openGrammar(tGrammar);
 
         try {
-            await service.generate(uri, { outputDir, language: "Java" });
             const diagnostics = await service.getDiagnostics(uri);
             expect(diagnostics).toHaveLength(2);
             expect(diagnostics[0]).toMatchObject({
@@ -332,12 +330,10 @@ describe("GrammarLanguageService", () => {
             })).toBe(true);
         } finally {
             disposable.dispose();
-            fs.rmSync(outputDir, { recursive: true, force: true });
         }
     });
 
-    it("Provides grammar info and an analysis snapshot after generation", async () => {
-        const outputDir = "generated-language-service-info";
+    it("Provides grammar info and an analysis snapshot", async () => {
         const source = [
             "grammar languageOption;",
             "",
@@ -352,47 +348,41 @@ describe("GrammarLanguageService", () => {
         ].join("\n");
         const uri = openGrammar("tests/backend/test-data/languageOption.g4", source);
 
-        try {
-            await service.generate(uri, { outputDir, language: "TypeScript" });
+        const info = await service.getGrammarInfo(uri);
+        expect(info.type).toBe(GrammarType.Combined);
+        expect(info.name).toBe("languageOption");
+        expect(info.uri).toBe(uri);
+        expect(info.rules.some((rule) => {
+            return rule.name === "start" && rule.kind === SymbolKind.ParserRule && rule.index === 0;
+        })).toBe(true);
+        expect(info.rules.some((rule) => {
+            return rule.name === "ID" && rule.kind === SymbolKind.LexerRule;
+        })).toBe(true);
+        expect(info.vocabulary?.maxTokenType).toBeGreaterThanOrEqual(2);
+        expect(info.tokens.some((token) => {
+            return token.name === "ID";
+        })).toBe(true);
+        expect(info.modes).toContain("DEFAULT_MODE");
+        expect(info.channels.length).toBeGreaterThan(0);
 
-            const info = await service.getGrammarInfo(uri);
-            expect(info.type).toBe(GrammarType.Combined);
-            expect(info.name).toBe("languageOption");
-            expect(info.uri).toBe(uri);
-            expect(info.rules.some((rule) => {
-                return rule.name === "start" && rule.kind === SymbolKind.ParserRule && rule.index === 0;
-            })).toBe(true);
-            expect(info.rules.some((rule) => {
-                return rule.name === "ID" && rule.kind === SymbolKind.LexerRule;
-            })).toBe(true);
-            expect(info.vocabulary?.maxTokenType).toBeGreaterThanOrEqual(2);
-            expect(info.tokens.some((token) => {
-                return token.name === "ID";
-            })).toBe(true);
-            expect(info.modes).toContain("DEFAULT_MODE");
-            expect(info.channels.length).toBeGreaterThan(0);
+        const snapshot = await service.getAnalysisSnapshot(uri);
+        expect(snapshot.state).toBe("valid");
+        expect(snapshot.diagnostics).toEqual([]);
+        expect(snapshot.lexer?.ruleNames).toEqual(expect.arrayContaining(["ID", "WS"]));
+        expect(snapshot.lexer?.serializedATN.length).toBeGreaterThan(0);
+        expect(snapshot.parser?.ruleNames).toEqual(["start"]);
+        expect(snapshot.parser?.serializedATN.length).toBeGreaterThan(0);
 
-            const snapshot = await service.getAnalysisSnapshot(uri);
-            expect(snapshot.state).toBe("valid");
-            expect(snapshot.diagnostics).toEqual([]);
-            expect(snapshot.lexer?.ruleNames).toEqual(expect.arrayContaining(["ID", "WS"]));
-            expect(snapshot.lexer?.serializedATN.length).toBeGreaterThan(0);
-            expect(snapshot.parser?.ruleNames).toEqual(["start"]);
-            expect(snapshot.parser?.serializedATN.length).toBeGreaterThan(0);
+        const ruleAtPosition = await service.getRuleAtPosition(uri, { line: 6, character: 0 });
+        expect(ruleAtPosition).toEqual({ name: "start", index: 0 });
 
-            const ruleAtPosition = await service.getRuleAtPosition(uri, { line: 6, character: 0 });
-            expect(ruleAtPosition).toEqual({ name: "start", index: 0 });
+        const graph = ATNGraphBuilder.build(snapshot.lexer, snapshot.parser, "start");
+        expect(graph).toBeDefined();
+        expect(graph?.nodes.length).toBeGreaterThan(0);
 
-            const graph = ATNGraphBuilder.build(snapshot.lexer, snapshot.parser, "start");
-            expect(graph).toBeDefined();
-            expect(graph?.nodes.length).toBeGreaterThan(0);
-
-            const diagram = await service.getRailroadDiagram(uri, "start", {});
-            expect(diagram.diagram.kind).toBe("diagram");
-            expect(diagram.wrapped).toBe(false);
-        } finally {
-            fs.rmSync(outputDir, { recursive: true, force: true });
-        }
+        const diagram = await service.getRailroadDiagram(uri, "start", {});
+        expect(diagram.diagram.kind).toBe("diagram");
+        expect(diagram.wrapped).toBe(false);
     });
 
     it("Returns completion items and formatting edits", async () => {

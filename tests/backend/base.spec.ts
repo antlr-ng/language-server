@@ -18,7 +18,6 @@ describe("Base Handling", () => {
         expect(backend).toHaveProperty("reparse");
         expect(backend).toHaveProperty("infoForSymbol");
         expect(backend).toHaveProperty("listTopLevelSymbols");
-        expect(backend).toHaveProperty("getDiagnostics");
     });
 
     it("Load Grammar", () => {
