@@ -97,6 +97,7 @@ export default tslint.config(
             "brace-style": ["error", "1tbs", { "allowSingleLine": false }],
             "curly": ["error", "all"],
             "max-classes-per-file": ["error", 1],
+            "no-duplicate-imports": "error",
             "local/class-file-name": "error",
             "arrow-body-style": ["error", "always"],
             "@stylistic/padding-line-between-statements": [

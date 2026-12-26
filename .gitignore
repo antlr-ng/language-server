@@ -37,3 +37,6 @@ out
 dist
 coverage
 *.tsbuildinfo
+.antlr
+generated-*
+composition-test-output
