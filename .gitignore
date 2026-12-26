@@ -40,3 +40,4 @@ coverage
 .antlr
 generated-*
 composition-test-output
+language-server.code-workspace
