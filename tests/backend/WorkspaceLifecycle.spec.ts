@@ -74,18 +74,8 @@ describe("Workspace and file lifecycle", () => {
             initializationOptions: { baseDir: process.cwd() },
         });
 
-        service.didOpen({
-            uri: folderA,
-            languageId: "antlr",
-            version: 1,
-            text: fs.readFileSync(fileURLToPath(folderA), "utf8"),
-        });
-        service.didOpen({
-            uri: folderB,
-            languageId: "antlr",
-            version: 1,
-            text: fs.readFileSync(fileURLToPath(folderB), "utf8"),
-        });
+        openGrammar("folderA/MainA.g4");
+        openGrammar("folderB/MainB.g4");
 
         const snapshotA = await service.getAnalysisSnapshot(folderA);
         expect(snapshotA.state).toBe("valid");
@@ -162,6 +152,15 @@ describe("Workspace and file lifecycle", () => {
         }
     });
 
+    it("Drops cached analyses for unopened files when a watched file changes", async () => {
+        const sharedUri = writeGrammar("cached/Shared.g4", "lexer grammar Shared;\nA: 'a';\n");
+        expect((await service.getAnalysisSnapshot(sharedUri)).state).toBe("valid");
+
+        writeGrammar("cached/Shared.g4", "lexer grammar Shared;\nA: 'a'\n");
+        service.didChangeWatchedFiles([{ uri: sharedUri, type: FileChangeType.Changed }]);
+        expect((await service.getAnalysisSnapshot(sharedUri)).state).toBe("degraded");
+    });
+
     it("Reanalyzes open documents in the folder of a changed token file", () => {
         const mainUri = writeGrammar("tokens/Main.g4", "grammar Main;\nstart: 'a';\n");
         openGrammar("tokens/Main.g4");
@@ -191,18 +190,8 @@ describe("Workspace and file lifecycle", () => {
             ],
         });
 
-        service.didOpen({
-            uri: mainA,
-            languageId: "antlr",
-            version: 1,
-            text: fs.readFileSync(fileURLToPath(mainA), "utf8"),
-        });
-        service.didOpen({
-            uri: mainB,
-            languageId: "antlr",
-            version: 1,
-            text: fs.readFileSync(fileURLToPath(mainB), "utf8"),
-        });
+        openGrammar("frameA/MainA.g4");
+        openGrammar("frameB/MainB.g4");
         const analyses: IAnalysisChangedEvent[] = [];
         const disposable = service.onDidChangeAnalysis((event) => {
             analyses.push(event);

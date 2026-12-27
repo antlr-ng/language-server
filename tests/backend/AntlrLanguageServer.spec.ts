@@ -551,12 +551,13 @@ describe("AntlrLanguageServer", () => {
         const exitConnection = createConnection();
         const { service: exitService } = createService();
         const exitCodesWithoutShutdown: number[] = [];
-        new AntlrLanguageServer(exitService, exitConnection, (code) => {
+        const exitServer = new AntlrLanguageServer(exitService, exitConnection, (code) => {
             exitCodesWithoutShutdown.push(code);
         });
         await exitConnection.notify("exit");
         expect(exitCodesWithoutShutdown).toEqual([1]);
         expect(exitService.dispose).toHaveBeenCalledTimes(1);
+        exitServer.dispose();
     });
 
     it("Accepts setTrace, logs notification failures and publishes results after initialize only", async () => {
@@ -566,7 +567,7 @@ describe("AntlrLanguageServer", () => {
         try {
             const connection = createConnection();
             const { service, diagnosticsEmitter } = createService();
-            new AntlrLanguageServer(service, connection);
+            const server = new AntlrLanguageServer(service, connection);
 
             diagnosticsEmitter.fire({ uri, diagnostics: [diagnostic] });
             expect(connection.notifications).toEqual([]);
@@ -599,6 +600,7 @@ describe("AntlrLanguageServer", () => {
                 },
             });
             expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("Missing parameter"));
+            server.dispose();
         } finally {
             errorSpy.mockRestore();
         }
@@ -607,7 +609,7 @@ describe("AntlrLanguageServer", () => {
     it("Initializes workspace folders and registers file watchers when supported", async () => {
         const connection = createConnection();
         const { service } = createService();
-        new AntlrLanguageServer(service, connection);
+        const server = new AntlrLanguageServer(service, connection);
         const folderA = "file:///workspace/a";
         const folderB = "file:///workspace/b";
 
@@ -653,14 +655,14 @@ describe("AntlrLanguageServer", () => {
 
         const plainConnection = createConnection();
         const { service: plainService } = createService();
-        new AntlrLanguageServer(plainService, plainConnection);
+        const plainServer = new AntlrLanguageServer(plainService, plainConnection);
         await plainConnection.request("initialize", {});
         await plainConnection.notify("initialized");
         expect(plainConnection.clientRequests).toEqual([]);
 
         const rootConnection = createConnection();
         const { service: rootService } = createService();
-        new AntlrLanguageServer(rootService, rootConnection);
+        const rootServer = new AntlrLanguageServer(rootService, rootConnection);
         const rootUri = "file:///workspace/root";
         await rootConnection.request("initialize", {
             rootUri,
@@ -688,12 +690,16 @@ describe("AntlrLanguageServer", () => {
                 }],
             },
         }]);
+
+        server.dispose();
+        plainServer.dispose();
+        rootServer.dispose();
     });
 
     it("Maps didSave and watched file notifications", async () => {
         const connection = createConnection();
         const { service } = createService();
-        new AntlrLanguageServer(service, connection);
+        const server = new AntlrLanguageServer(service, connection);
         await initialize(connection);
 
         await connection.notify("textDocument/didSave", {
@@ -713,6 +719,7 @@ describe("AntlrLanguageServer", () => {
             { uri: "file:///workspace/Changed.g4", type: FileChangeType.Changed },
             { uri: "file:///workspace/Deleted.g4", type: FileChangeType.Deleted },
         ]);
+        server.dispose();
     });
 
     it("Maps standard navigation, completion, rename and formatting requests", async () => {
