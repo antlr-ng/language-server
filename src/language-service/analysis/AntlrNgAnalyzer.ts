@@ -7,7 +7,7 @@ import * as path from "node:path";
 
 import { defineConfig, IssueCode, IssueSeverity, Tool, type Grammar, type Issue } from "@antlr-ng/antlr-ng";
 
-import { DiagnosticSeverity, type ICancellationToken, type IDiagnostic } from "../api/types.js";
+import { DiagnosticSeverity, DiagnosticTag, type ICancellationToken, type IDiagnostic } from "../api/types.js";
 import type { IGrammarModel } from "./GrammarModel.js";
 import { GrammarModelBuilder } from "./GrammarModelBuilder.js";
 import { NodeFileSystem } from "./NodeFileSystem.js";
@@ -50,6 +50,24 @@ export interface IGrammarAnalysis extends IGrammarDiagnosticsAnalysis {
 
 /** Runs antlr-ng grammar analysis in memory and maps the reported issues to language service diagnostics. */
 export class AntlrNgAnalyzer {
+    private static diagnosticTags(code: IssueCode): DiagnosticTag[] | undefined {
+        switch (code) {
+            case IssueCode.TokenUnreachable:
+            case IssueCode.EpsilonClosure:
+            case IssueCode.EpsilonOptional:
+            case IssueCode.EofClosure:
+            case IssueCode.FragmentActionIgnored:
+            case IssueCode.UnwantedLexerCommandArgument:
+            case IssueCode.RedundantCaseInsensitiveLexerRuleOption: {
+                return [DiagnosticTag.Unnecessary];
+            }
+
+            default: {
+                return undefined;
+            }
+        }
+    }
+
     private static mapIssue(issue: Issue): IDiagnostic {
         const isWarning = issue.severity === IssueSeverity.Warning
             || issue.severity === IssueSeverity.WarningOneOff;
@@ -60,7 +78,7 @@ export class AntlrNgAnalyzer {
             ? "The following sets of rules are mutually left-recursive"
             : issue.message;
 
-        return {
+        const diagnostic: IDiagnostic = {
             range: {
                 start: {
                     line: row - 1,
@@ -75,6 +93,12 @@ export class AntlrNgAnalyzer {
             message,
             source: "antlr-ng",
         };
+        const tags = AntlrNgAnalyzer.diagnosticTags(issue.code);
+        if (tags) {
+            diagnostic.tags = tags;
+        }
+
+        return diagnostic;
     }
 
     private static resolveIssueFile(issue: Issue, baseDir: string, knownFiles: string[],

@@ -27,18 +27,21 @@ The VS Code extension still hosts the language service in-process; switching it 
 ## Features
 
 - Diagnostics from antlr-ng grammar analysis, published with `textDocument/publishDiagnostics` and available through
-  pull diagnostics (`textDocument/diagnostic`).
-- Incremental document synchronization (`textDocument/didOpen`, `textDocument/didChange`, `textDocument/didClose`).
+  pull diagnostics (`textDocument/diagnostic`), including tags for unnecessary constructs and related information.
+- Incremental document synchronization (`textDocument/didOpen`, `textDocument/didChange`, `textDocument/didSave`,
+  `textDocument/didClose`), workspace folders and watched grammar/token files.
 - Document symbols, go to definition, references, hover, completion, rename and code actions.
+- Document links for grammar imports, grammar file paths and `tokenVocab` options.
+- Folding ranges for rules, options blocks and action blocks, plus selection ranges.
+- Workspace symbols across open and loaded grammars.
 - Document and range formatting with `antlr-format`.
 - Grammar information: grammar metadata and vocabulary, direct dependencies, analysis snapshots, symbols and
   occurrences, reference counts, enclosing symbols and the rule at a position.
 - Grammar authoring aids: railroad diagram models, action and predicate queries, lexer and parser test input,
   sentence generation, refactorings, legacy grammar conversion, improvements, left recursion predicates and
-  precedence tables.
+  precedence tables. Workspace edits are sent as LSP `documentChanges` with resource operations.
 
-Planned for the next release: document links for imports and `tokenVocab`, and folding ranges. Semantic tokens,
-selection ranges and workspace symbols follow later.
+Semantic tokens are planned after the first release.
 
 ## Requirements
 
@@ -136,6 +139,9 @@ Configuration comes from client settings only; there is no workspace configurati
 | `workspace/didChangeWatchedFiles` | Watched grammar and token file changes; watchers are registered dynamically when supported |
 | `workspace/didChangeConfiguration` | Settings listed above |
 | `textDocument/documentSymbol` | Hierarchical document symbols |
+| `textDocument/documentLink` | Links to imported grammars, grammar file paths and `tokenVocab` targets |
+| `textDocument/foldingRange` | Folding ranges for rules, options blocks and action blocks |
+| `textDocument/selectionRange` | Selection ranges from the token to the grammar |
 | `textDocument/definition` | Go to definition, including imported grammars and `tokenVocab` |
 | `textDocument/references` | Find references |
 | `textDocument/completion` | Context-aware completion |
@@ -144,6 +150,7 @@ Configuration comes from client settings only; there is no workspace configurati
 | `textDocument/codeAction` | Grammar refactorings and quick fixes |
 | `textDocument/formatting`, `textDocument/rangeFormatting` | Formatting with `antlr-format` |
 | `textDocument/diagnostic` | Pull diagnostics; results are also pushed via `textDocument/publishDiagnostics` |
+| `workspace/symbol` | Grammar symbols across open and loaded grammars |
 
 The server sends `antlr/analysisChanged` notifications when the analysis state of a document changes. It follows the
 LSP lifecycle: requests before `initialize` fail with `-32002`, `initialize` is accepted once, `shutdown` is
@@ -161,9 +168,8 @@ changes reported through `workspace/didChangeWatchedFiles` invalidate dependenci
 documents. When the client advertises dynamic registration for watched files, the server registers watchers for
 `**/*.g4` and `**/*.tokens` in each workspace folder (or the root folder) after the `initialized` notification.
 
-Not yet supported: `workspace/symbol`, `textDocument/documentLink`, `textDocument/foldingRange`,
-`textDocument/semanticTokens` and `textDocument/selectionRange`. These are tracked in
-[antlr-ng/language-server#3](https://github.com/antlr-ng/language-server/issues/3).
+Not yet supported: `textDocument/semanticTokens` and pull workspace diagnostics (`workspace/diagnostic`). These are
+tracked in [antlr-ng/language-server#3](https://github.com/antlr-ng/language-server/issues/3).
 
 ### antlr/* requests
 

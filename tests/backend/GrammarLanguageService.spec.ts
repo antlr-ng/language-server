@@ -659,6 +659,18 @@ describe("GrammarLanguageService", () => {
             ["getDocumentSymbols", () => {
                 return service.getDocumentSymbols(uri, token);
             }],
+            ["getDocumentLinks", () => {
+                return service.getDocumentLinks(uri, token);
+            }],
+            ["getFoldingRanges", () => {
+                return service.getFoldingRanges(uri, token);
+            }],
+            ["getSelectionRanges", () => {
+                return service.getSelectionRanges(uri, [position], token);
+            }],
+            ["getWorkspaceSymbols", () => {
+                return service.getWorkspaceSymbols("", token);
+            }],
             ["getSymbolInfo", () => {
                 return service.getSymbolInfo(uri, "x", token);
             }],

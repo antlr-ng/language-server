@@ -12,11 +12,11 @@ import {
     DiagnosticSeverity, FileChangeType, type ICancellationToken, type ICodeAction, type ICodeActionContext,
     type ICombineGrammarRequest, type ICompletionItem, type IDiagnostic, type IDiagnosticsChangedEvent,
     type IExtractRuleRequest, type IExtractRulesToGrammarRequest, type IFileEvent, type IFormattingOptions,
-    type IGrammarConversionOptions, type IGrammarConversionResult, type IImprovement, type IInitializationOptions,
+    type IGrammarConversionOptions, type IGrammarConversionResult, type IInitializationOptions,
     type IInitializeParams, type IInlineRuleRequest, type ILeftRecursionConversionRequest, type ILeftRecursionPredicate,
     type ILexTestResult, type IParseTestResult, type IPosition, type IPrecedenceOperator, type IPrecedenceTable,
     type IPrecedenceTableRequest, type IRailroadDiagramOptions, type IRailroadDiagramResult,
-    type IRange, type IRefactoringRequest, type IRefactoringResult, type IRuleAtPosition, type IRuleMappings,
+    type IRange, type IRefactoringRequest, type IRuleAtPosition, type IRuleMappings, type ISelectionRange,
     type ISentenceGenerationOptions, type ISplitGrammarRequest, type ISymbolInfo, type ITextDocumentContentChange,
     type IWorkspaceEdit, type IWorkspaceFolder,
 } from "../api/types.js";
@@ -24,10 +24,12 @@ import { LspConnection } from "./LspConnection.js";
 import { LspError } from "./LspError.js";
 import {
     LspCompletionItemKind, LspMessageType, LspSymbolKind, LspTextDocumentSyncKind, type ILspMessageConnection,
-    type LspCodeAction, type LspCompletionItem, type LspDiagnostic, type LspDocumentDiagnosticReport,
-    type LspDocumentSymbol, type LspHover, type LspInitializeResult, type LspLocation, type LspLogMessageParams,
-    type LspNotificationHandler, type LspPublishDiagnosticsParams, type LspRegisterCapabilityParams,
-    type LspRequestHandler, type LspTextEdit, type LspTraceValue, type LspWorkspaceEdit,
+    type LspCodeAction, type LspCompletionItem, type LspDiagnostic, type LspDocumentChange,
+    type LspDocumentDiagnosticReport, type LspDocumentLink, type LspDocumentSymbol, type LspFoldingRange,
+    type LspHover, type LspImprovement, type LspInitializeResult, type LspLocation, type LspLogMessageParams,
+    type LspNotificationHandler, type LspPublishDiagnosticsParams, type LspRefactoringResult,
+    type LspRegisterCapabilityParams, type LspRequestHandler, type LspSelectionRange, type LspTextEdit,
+    type LspTraceValue, type LspWorkspaceEdit, type LspWorkspaceSymbol,
 } from "./LspTypes.js";
 
 type ServerState = "uninitialized" | "initialized" | "shutdown";
@@ -430,6 +432,20 @@ export class AntlrLanguageServer {
         if (diagnostic.code !== undefined) {
             result.code = diagnostic.code;
         }
+        if (diagnostic.relatedInformation) {
+            result.relatedInformation = diagnostic.relatedInformation.map((information) => {
+                return {
+                    location: {
+                        uri: information.location.uri,
+                        range: information.location.range,
+                    },
+                    message: information.message,
+                };
+            });
+        }
+        if (diagnostic.tags) {
+            result.tags = [...diagnostic.tags];
+        }
 
         return result;
     }
@@ -609,21 +625,62 @@ export class AntlrLanguageServer {
     }
 
     private static mapWorkspaceEdit(edit: IWorkspaceEdit): LspWorkspaceEdit {
-        const changes: Record<string, LspTextEdit[]> = {};
+        const documentChanges: LspDocumentChange[] = [];
+        for (const [uri, text] of Object.entries(edit.creates ?? {})) {
+            documentChanges.push({ kind: "create", uri });
+            if (text.length > 0) {
+                documentChanges.push({
+                    textDocument: { uri, version: null },
+                    edits: [{
+                        range: {
+                            start: { line: 0, character: 0 },
+                            end: { line: 0, character: 0 },
+                        },
+                        newText: text,
+                    }],
+                });
+            }
+        }
+
         for (const [uri, edits] of Object.entries(edit.changes)) {
-            changes[uri] = AntlrLanguageServer.mapTextEdits(edits);
+            documentChanges.push({
+                textDocument: { uri, version: null },
+                edits: AntlrLanguageServer.mapTextEdits(edits),
+            });
         }
 
-        const result: LspWorkspaceEdit = { changes };
-        if (edit.creates !== undefined) {
-            result.creates = { ...edit.creates };
+        for (const uri of edit.deletes ?? []) {
+            documentChanges.push({ kind: "delete", uri });
         }
 
-        if (edit.deletes !== undefined) {
-            result.deletes = [...edit.deletes];
+        return { documentChanges };
+    }
+
+    private static mapSelectionRange(range: ISelectionRange): LspSelectionRange {
+        const result: LspSelectionRange = { range: range.range };
+        if (range.parent) {
+            result.parent = AntlrLanguageServer.mapSelectionRange(range.parent);
         }
 
         return result;
+    }
+
+    private static mapWorkspaceSymbols(symbols: ISymbolInfo[]): LspWorkspaceSymbol[] {
+        return symbols.map((symbol) => {
+            const range = symbol.definition?.range ?? {
+                start: { line: 0, character: 0 },
+                end: { line: 0, character: 0 },
+            };
+
+            return {
+                name: symbol.name,
+                kind: AntlrLanguageServer.mapSymbolKind(symbol.kind),
+                location: {
+                    uri: symbol.uri,
+                    range,
+                },
+            };
+        });
     }
 
     private static mapCodeAction(action: ICodeAction): LspCodeAction {
@@ -927,6 +984,18 @@ export class AntlrLanguageServer {
         this.registerRequest("textDocument/documentSymbol", (params, token) => {
             return this.documentSymbols(params, token);
         });
+        this.registerRequest("textDocument/documentLink", (params, token) => {
+            return this.documentLinks(params, token);
+        });
+        this.registerRequest("textDocument/foldingRange", (params, token) => {
+            return this.foldingRanges(params, token);
+        });
+        this.registerRequest("textDocument/selectionRange", (params, token) => {
+            return this.selectionRanges(params, token);
+        });
+        this.registerRequest("workspace/symbol", (params, token) => {
+            return this.workspaceSymbols(params, token);
+        });
         this.registerRequest("textDocument/definition", (params, token) => {
             return this.definition(params, token);
         });
@@ -1217,6 +1286,12 @@ export class AntlrLanguageServer {
                     save: true,
                 },
                 documentSymbolProvider: true,
+                documentLinkProvider: {
+                    resolveProvider: false,
+                },
+                foldingRangeProvider: true,
+                selectionRangeProvider: true,
+                workspaceSymbolProvider: true,
                 definitionProvider: true,
                 referencesProvider: true,
                 completionProvider: {
@@ -1407,6 +1482,71 @@ export class AntlrLanguageServer {
         return AntlrLanguageServer.mapDocumentSymbols(symbols);
     }
 
+    private async documentLinks(params: unknown, token: ICancellationToken): Promise<LspDocumentLink[]> {
+        const context = "textDocument/documentLink";
+        const record = AntlrLanguageServer.record(params, context);
+        const uri = AntlrLanguageServer.documentUri(record, context);
+        const links = await this.service.getDocumentLinks(uri, token);
+
+        return links.map((link) => {
+            const result: LspDocumentLink = { range: link.range, target: link.target };
+            if (link.tooltip !== undefined) {
+                result.tooltip = link.tooltip;
+            }
+
+            return result;
+        });
+    }
+
+    private async foldingRanges(params: unknown, token: ICancellationToken): Promise<LspFoldingRange[]> {
+        const context = "textDocument/foldingRange";
+        const record = AntlrLanguageServer.record(params, context);
+        const uri = AntlrLanguageServer.documentUri(record, context);
+        const ranges = await this.service.getFoldingRanges(uri, token);
+
+        return ranges.map((range) => {
+            const result: LspFoldingRange = {
+                startLine: range.startLine,
+                endLine: range.endLine,
+            };
+            if (range.kind !== undefined) {
+                result.kind = range.kind;
+            }
+
+            return result;
+        });
+    }
+
+    private async selectionRanges(params: unknown, token: ICancellationToken): Promise<LspSelectionRange[]> {
+        const context = "textDocument/selectionRange";
+        const record = AntlrLanguageServer.record(params, context);
+        const uri = AntlrLanguageServer.documentUri(record, context);
+        const rawPositions = AntlrLanguageServer.array(
+            AntlrLanguageServer.requiredField(record, "positions", context),
+            context,
+        );
+        const positions = rawPositions.map((entry) => {
+            return AntlrLanguageServer.position(entry, context);
+        });
+        const ranges = await this.service.getSelectionRanges(uri, positions, token);
+
+        return ranges.map((range) => {
+            return AntlrLanguageServer.mapSelectionRange(range);
+        });
+    }
+
+    private async workspaceSymbols(params: unknown, token: ICancellationToken): Promise<LspWorkspaceSymbol[]> {
+        const context = "workspace/symbol";
+        const record = AntlrLanguageServer.record(params, context);
+        const query = AntlrLanguageServer.requiredString(
+            AntlrLanguageServer.requiredField(record, "query", context),
+            context,
+        );
+        const symbols = await this.service.getWorkspaceSymbols(query, token);
+
+        return AntlrLanguageServer.mapWorkspaceSymbols(symbols);
+    }
+
     private async definition(params: unknown, token: ICancellationToken): Promise<LspLocation | null> {
         const context = "textDocument/definition";
         const record = AntlrLanguageServer.record(params, context);
@@ -1499,7 +1639,7 @@ export class AntlrLanguageServer {
         });
     }
 
-    private async refactoringEdits(params: unknown, token: ICancellationToken): Promise<IRefactoringResult> {
+    private async refactoringEdits(params: unknown, token: ICancellationToken): Promise<LspRefactoringResult> {
         const context = "antlr/getRefactoringEdits";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
@@ -1508,7 +1648,7 @@ export class AntlrLanguageServer {
             context,
         );
         const result = await this.service.getRefactoringEdits(uri, request, token);
-        const mapped: IRefactoringResult = {};
+        const mapped: LspRefactoringResult = {};
         if (result.edit) {
             mapped.edit = AntlrLanguageServer.mapWorkspaceEdit(result.edit);
         }
@@ -1565,21 +1705,33 @@ export class AntlrLanguageServer {
         return this.service.getPrecedenceTable(uri, position, token);
     }
 
-    private async improvements(params: unknown, token: ICancellationToken): Promise<IImprovement[]> {
+    private async improvements(params: unknown, token: ICancellationToken): Promise<LspImprovement[]> {
         const context = "antlr/getImprovements";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
         const improvements = await this.service.getImprovements(uri, token);
 
         return improvements.map((improvement) => {
-            if (!improvement.edit) {
-                return improvement;
+            const result: LspImprovement = {
+                id: improvement.id,
+                range: improvement.range,
+                title: improvement.title,
+                description: improvement.description,
+            };
+            if (improvement.edit) {
+                result.edit = AntlrLanguageServer.mapWorkspaceEdit(improvement.edit);
+            }
+            if (improvement.command) {
+                result.command = {
+                    title: improvement.command.title,
+                    command: improvement.command.command,
+                };
+                if (improvement.command.arguments !== undefined) {
+                    result.command.arguments = improvement.command.arguments;
+                }
             }
 
-            return {
-                ...improvement,
-                edit: AntlrLanguageServer.mapWorkspaceEdit(improvement.edit),
-            };
+            return result;
         });
     }
 

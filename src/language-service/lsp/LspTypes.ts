@@ -4,9 +4,9 @@
  */
 
 import type {
-    CodeActionType, IAnalysisChangedEvent, IAnalysisSnapshot, IGrammarInfo, ICancellationToken, IImprovement,
-    IPosition, IRefactoringRequest, IRefactoringResult, IRailroadDiagramOptions, IRailroadDiagramResult, IRange,
-    IRuleAtPosition, ISentenceGenerationOptions, ISymbolInfo, ITextEdit, IWorkspaceEdit,
+    CodeActionType, IAnalysisChangedEvent, IAnalysisSnapshot, IGrammarInfo, ICancellationToken,
+    IPosition, IRefactoringRequest, IRailroadDiagramOptions, IRailroadDiagramResult, IRange,
+    IRuleAtPosition, ISentenceGenerationOptions, ISymbolInfo, ITextEdit,
 } from "../api/types.js";
 
 export type LspId = number | string;
@@ -91,12 +91,19 @@ export enum LspCompletionItemKind {
     TypeParameter = 25,
 }
 
+export interface LspDiagnosticRelatedInformation {
+    location: LspLocation;
+    message: string;
+}
+
 export interface LspDiagnostic {
     range: IRange;
     severity?: number;
     code?: string | number;
     source?: string;
     message: string;
+    relatedInformation?: LspDiagnosticRelatedInformation[];
+    tags?: number[];
 }
 
 export interface LspLocation {
@@ -109,10 +116,62 @@ export interface LspTextEdit {
     newText: string;
 }
 
+export interface LspTextDocumentEdit {
+    textDocument: {
+        uri: string;
+        version: number | null;
+    };
+    edits: LspTextEdit[];
+}
+
+export interface LspCreateFile {
+    kind: "create";
+    uri: string;
+    options?: {
+        overwrite?: boolean;
+        ignoreIfExists?: boolean;
+    };
+}
+
+export interface LspDeleteFile {
+    kind: "delete";
+    uri: string;
+    options?: {
+        recursive?: boolean;
+        ignoreIfNotExists?: boolean;
+    };
+}
+
+export type LspDocumentChange = LspTextDocumentEdit | LspCreateFile | LspDeleteFile;
+
 export interface LspWorkspaceEdit {
-    changes: Record<string, LspTextEdit[]>;
-    creates?: Record<string, string>;
-    deletes?: string[];
+    documentChanges?: LspDocumentChange[];
+}
+
+export interface LspDocumentLink {
+    range: IRange;
+    target?: string;
+    tooltip?: string;
+}
+
+export interface LspFoldingRange {
+    startLine: number;
+    endLine: number;
+    startCharacter?: number;
+    endCharacter?: number;
+    kind?: "comment" | "imports" | "region";
+}
+
+export interface LspSelectionRange {
+    range: IRange;
+    parent?: LspSelectionRange;
+}
+
+export interface LspWorkspaceSymbol {
+    name: string;
+    kind: LspSymbolKind;
+    location: LspLocation;
+    containerName?: string;
 }
 
 export interface LspDocumentSymbol {
@@ -234,6 +293,15 @@ export interface LspDocumentSymbolParams {
     textDocument: LspTextDocumentIdentifier;
 }
 
+export interface LspSelectionRangeParams {
+    textDocument: LspTextDocumentIdentifier;
+    positions: IPosition[];
+}
+
+export interface LspWorkspaceSymbolParams {
+    query: string;
+}
+
 export interface LspReferenceParams extends LspTextDocumentPositionParams {
     context?: {
         includeDeclaration?: boolean;
@@ -301,6 +369,12 @@ export interface LspServerCapabilities {
         save: boolean;
     };
     documentSymbolProvider: boolean;
+    documentLinkProvider: {
+        resolveProvider: boolean;
+    };
+    foldingRangeProvider: boolean;
+    selectionRangeProvider: boolean;
+    workspaceSymbolProvider: boolean;
     definitionProvider: boolean;
     referencesProvider: boolean;
     completionProvider: {
@@ -375,15 +449,29 @@ export interface IAntlrRefactoringParams {
 }
 
 export type LspCodeActionResult = LspCodeAction[];
-export type LspRefactoringResult = IRefactoringResult;
-export type LspImprovement = IImprovement;
+
+export interface LspRefactoringResult {
+    edit?: LspWorkspaceEdit;
+    reason?: string;
+    warnings?: string[];
+}
+
+export interface LspImprovement {
+    id: string;
+    range: IRange;
+    title: string;
+    description: string;
+    edit?: LspWorkspaceEdit;
+    command?: LspCommand;
+}
+
 export type LspGrammarInfo = IGrammarInfo;
 export type LspAnalysisSnapshot = IAnalysisSnapshot;
 export type LspSymbolInfo = ISymbolInfo;
 export type LspRuleAtPosition = IRuleAtPosition;
 export type LspRailroadDiagramResult = IRailroadDiagramResult;
 export type LspTextEditArray = ITextEdit[];
-export type LspWorkspaceEditResult = IWorkspaceEdit;
+export type LspWorkspaceEditResult = LspWorkspaceEdit;
 export type LspAnalysisChangedEvent = IAnalysisChangedEvent;
 
 export interface LspResponseError {

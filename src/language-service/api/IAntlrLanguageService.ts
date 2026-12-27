@@ -5,11 +5,11 @@
 
 import type {
     CodeActionType, IAnalysisChangedEvent, IAnalysisSnapshot, IAntlrSettings, ICancellationToken, ICodeAction,
-    ICodeActionContext, ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IEvent, IFileEvent,
-    IFormattingOptions, IGrammarConversionOptions, IGrammarConversionResult, IGrammarInfo,
+    ICodeActionContext, ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IDocumentLink, IEvent, IFileEvent,
+    IFoldingRange, IFormattingOptions, IGrammarConversionOptions, IGrammarConversionResult, IGrammarInfo,
     IImprovement, IInitializeParams, ILeftRecursionPredicate, ILexTestResult, ILocation, IParseTestResult, IPosition,
     IPrecedenceTable, IRailroadDiagramOptions, IRailroadDiagramResult, IRefactoringRequest, IRefactoringResult,
-    IRuleAtPosition, IRange, ISentenceGenerationOptions, ISymbolInfo, ITextDocumentContentChange,
+    IRuleAtPosition, IRange, ISelectionRange, ISentenceGenerationOptions, ISymbolInfo, ITextDocumentContentChange,
     ITextDocumentIdentifier, ITextDocumentItem, ITextEdit, IVersionedTextDocumentIdentifier, IWorkspaceEdit,
 } from "./types.js";
 
@@ -50,6 +50,11 @@ export interface IAntlrLanguageService {
     getFreshAnalysisSnapshot(uri: string, token?: ICancellationToken): Promise<IAnalysisSnapshot>;
 
     getDocumentSymbols(uri: string, token?: ICancellationToken): Promise<ISymbolInfo[]>;
+    getDocumentLinks(uri: string, token?: ICancellationToken): Promise<IDocumentLink[]>;
+    getFoldingRanges(uri: string, token?: ICancellationToken): Promise<IFoldingRange[]>;
+    getSelectionRanges(uri: string, positions: IPosition[],
+        token?: ICancellationToken): Promise<ISelectionRange[]>;
+    getWorkspaceSymbols(query: string, token?: ICancellationToken): Promise<ISymbolInfo[]>;
     getSymbolInfo(uri: string, symbolName: string, token?: ICancellationToken): Promise<ISymbolInfo | undefined>;
     getSymbolAtPosition(uri: string, position: IPosition,
         token?: ICancellationToken): Promise<ISymbolInfo | undefined>;

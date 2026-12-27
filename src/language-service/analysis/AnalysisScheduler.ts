@@ -118,6 +118,13 @@ export class AnalysisScheduler<T> {
     }
 
     /**
+     * @returns All cached analysis entries.
+     */
+    public values(): Array<IAnalysisEntry<T>> {
+        return [...this.entries.values()];
+    }
+
+    /**
      * Cancels a pending or in-flight analysis for the document without dropping its cached result.
      *
      * @param uri The document URI.

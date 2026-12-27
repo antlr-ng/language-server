@@ -84,12 +84,49 @@ export enum DiagnosticSeverity {
     Hint = 4,
 }
 
+/** Diagnostic tags, matching the LSP values. */
+export enum DiagnosticTag {
+    Unnecessary = 1,
+    Deprecated = 2,
+}
+
+/** A diagnostic related to another location. */
+export interface IDiagnosticRelatedInformation {
+    location: ILocation;
+    message: string;
+}
+
 export interface IDiagnostic {
     range: IRange;
     severity: DiagnosticSeverity;
     message: string;
     code?: string;
     source: string;
+    relatedInformation?: IDiagnosticRelatedInformation[];
+    tags?: DiagnosticTag[];
+}
+
+/** Link target of a grammar reference such as an import, a token vocabulary or a grammar file path. */
+export interface IDocumentLink {
+    range: IRange;
+    target: string;
+    tooltip?: string;
+}
+
+/** Folding range kinds, matching the LSP values. */
+export type FoldingRangeKind = "comment" | "imports" | "region";
+
+/** A foldable region of a document. */
+export interface IFoldingRange {
+    startLine: number;
+    endLine: number;
+    kind?: FoldingRangeKind;
+}
+
+/** A selection range with a parent chain from the innermost to the outermost range. */
+export interface ISelectionRange {
+    range: IRange;
+    parent?: ISelectionRange;
 }
 
 export interface ITextDocumentItem {

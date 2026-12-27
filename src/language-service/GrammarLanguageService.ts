@@ -22,11 +22,12 @@ import type { IAntlrLanguageService } from "./api/IAntlrLanguageService.js";
 import {
     AnalysisState, CodeActionType, DiagnosticSeverity, FileChangeType, GrammarType, IAnalysisChangedEvent,
     IAnalysisSnapshot, IAntlrSettings, ICancellationToken, ICodeAction, ICodeActionContext, ICompletionItem,
-    IDefinition, IDiagnostic, IDiagnosticsChangedEvent, IEvent, IFileEvent, IFormattingOptions,
-    IGrammarConversionOptions, IGrammarConversionResult, IGrammarInfo, IImprovement, IInitializeParams,
-    IInterpreterDataSnapshot, ILeftRecursionPredicate, ILexTestResult, ILocation, IParseTestResult, IPosition,
-    IPrecedenceTable, IRefactoringRequest, IRefactoringResult, IRailroadDiagramOptions, IRailroadDiagramResult,
-    IRange, IRuleAtPosition, IRRDDiagramNode, ISentenceGenerationOptions, ISymbolInfo, ITextDocumentContentChange,
+    IDefinition, IDiagnostic, IDiagnosticsChangedEvent, IDocumentLink, IEvent, IFileEvent, IFoldingRange,
+    IFormattingOptions, IGrammarConversionOptions, IGrammarConversionResult, IGrammarInfo, IImprovement,
+    IInitializeParams, IInterpreterDataSnapshot, ILeftRecursionPredicate, ILexTestResult, ILocation,
+    IParseTestResult, IPosition, IPrecedenceTable, IRefactoringRequest, IRefactoringResult,
+    IRailroadDiagramOptions, IRailroadDiagramResult, IRange, IRuleAtPosition, IRRDDiagramNode,
+    ISelectionRange, ISentenceGenerationOptions, ISymbolInfo, ITextDocumentContentChange,
     ITextDocumentIdentifier, ITextDocumentItem, ITextEdit, IVersionedTextDocumentIdentifier, IVocabularyInfo,
     IWorkspaceEdit, SymbolKind,
 } from "./api/types.js";
@@ -36,6 +37,7 @@ import type {
 } from "./local/GrammarBackend.js";
 import { GrammarRefactorer, type IRefactoringOptions } from "./refactoring/GrammarRefactorer.js";
 import type { IRefactoringFileLoader } from "./refactoring/RefactoringTypes.js";
+import { GrammarSyntaxFeatures } from "./syntax/GrammarSyntaxFeatures.js";
 import { EventEmitter } from "./workspace/EventEmitter.js";
 import { DocumentStore } from "./workspace/DocumentStore.js";
 import { positionAt, rangeOffset } from "./workspace/ls-utilities.js";
@@ -381,6 +383,125 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         this.throwIfCancelled(token);
 
         return Promise.resolve(symbols);
+    }
+
+    public getDocumentLinks(uri: string, token?: ICancellationToken): Promise<IDocumentLink[]> {
+        this.throwIfCancelled(token);
+        const text = this.documentText(uri);
+        if (text === undefined) {
+            this.throwIfCancelled(token);
+
+            return Promise.resolve([]);
+        }
+
+        const links = GrammarSyntaxFeatures.documentLinks(text, (reference, isPath, isTokenVocab) => {
+            return this.resolveGrammarFile(uri, reference, isPath, isTokenVocab);
+        });
+        this.throwIfCancelled(token);
+
+        return Promise.resolve(links);
+    }
+
+    public getFoldingRanges(uri: string, token?: ICancellationToken): Promise<IFoldingRange[]> {
+        this.throwIfCancelled(token);
+        const text = this.documentText(uri);
+        if (text === undefined) {
+            this.throwIfCancelled(token);
+
+            return Promise.resolve([]);
+        }
+
+        const ranges = GrammarSyntaxFeatures.foldingRanges(text);
+        this.throwIfCancelled(token);
+
+        return Promise.resolve(ranges);
+    }
+
+    public getSelectionRanges(uri: string, positions: IPosition[],
+        token?: ICancellationToken): Promise<ISelectionRange[]> {
+        this.throwIfCancelled(token);
+        const text = this.documentText(uri);
+        if (text === undefined) {
+            const ranges = positions.map((position) => {
+                return { range: { start: position, end: position } };
+            });
+            this.throwIfCancelled(token);
+
+            return Promise.resolve(ranges);
+        }
+
+        const ranges = GrammarSyntaxFeatures.selectionRanges(text, positions);
+        this.throwIfCancelled(token);
+
+        return Promise.resolve(ranges);
+    }
+
+    public getWorkspaceSymbols(query: string, token?: ICancellationToken): Promise<ISymbolInfo[]> {
+        this.throwIfCancelled(token);
+        for (const document of this.documentStore.all()) {
+            this.throwIfCancelled(token);
+            this.modelEntryFor(document.uri, token);
+        }
+
+        const symbols = new Map<string, ISymbolInfo>();
+        const addSymbol = (symbol: ISymbolInfo): void => {
+            const key = `${symbol.uri}\u0000${symbol.name}\u0000${String(symbol.kind)}`;
+            if (!symbols.has(key)) {
+                symbols.set(key, symbol);
+            }
+        };
+
+        for (const entry of this.modelScheduler.values()) {
+            this.throwIfCancelled(token);
+            const models = entry.result?.models;
+            if (!models) {
+                continue;
+            }
+
+            for (const model of models.values()) {
+                const modelUri = this.uriFor(model.fileName);
+                for (const rule of model.rules) {
+                    const symbol: ISymbolInfo = { kind: rule.kind, name: rule.name, uri: modelUri };
+                    if (rule.definition) {
+                        symbol.definition = rule.definition;
+                    }
+                    addSymbol(symbol);
+                }
+
+                for (const action of model.actions) {
+                    if (action.name.length === 0) {
+                        continue;
+                    }
+
+                    const symbol: ISymbolInfo = { kind: action.kind, name: action.name, uri: modelUri };
+                    if (action.definition) {
+                        symbol.definition = action.definition;
+                    }
+                    if (action.description !== undefined) {
+                        symbol.description = action.description;
+                    }
+                    addSymbol(symbol);
+                }
+            }
+        }
+
+        const normalized = query.trim().toLowerCase();
+        const result = [...symbols.values()].filter((symbol) => {
+            return normalized.length === 0 || symbol.name.toLowerCase().includes(normalized);
+        });
+        result.sort((lhs, rhs) => {
+            if (lhs.name !== rhs.name) {
+                return lhs.name < rhs.name ? -1 : 1;
+            }
+            if (lhs.uri !== rhs.uri) {
+                return lhs.uri < rhs.uri ? -1 : 1;
+            }
+
+            return lhs.kind - rhs.kind;
+        });
+        this.throwIfCancelled(token);
+
+        return Promise.resolve(result);
     }
 
     public getSymbolInfo(uri: string, symbolName: string,
@@ -1611,7 +1732,8 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         };
     }
 
-    private resolveGrammarFile(importerUri: string, reference: string, isPath: boolean): string | undefined {
+    private resolveGrammarFile(importerUri: string, reference: string, isPath: boolean,
+        includeTokens = false): string | undefined {
         const importerPath = this.pathFor(importerUri);
         const importerDirectory = path.dirname(importerPath);
         const libDirectory = this.importDirectoryFor(this.baseDirFor(importerUri));
@@ -1619,12 +1741,18 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         if (isPath) {
             candidates.push(path.isAbsolute(reference) ? reference : path.resolve(importerDirectory, reference));
         } else {
-            candidates.push(
-                path.resolve(importerDirectory, `${reference}.g4`),
-                path.resolve(importerDirectory, `${reference}.g`),
-                path.resolve(libDirectory, `${reference}.g4`),
-                path.resolve(libDirectory, `${reference}.g`),
-            );
+            const directories = importerDirectory === libDirectory
+                ? [importerDirectory]
+                : [importerDirectory, libDirectory];
+            for (const directory of directories) {
+                candidates.push(
+                    path.resolve(directory, `${reference}.g4`),
+                    path.resolve(directory, `${reference}.g`),
+                );
+                if (includeTokens) {
+                    candidates.push(path.resolve(directory, `${reference}.tokens`));
+                }
+            }
         }
 
         for (const candidate of candidates) {

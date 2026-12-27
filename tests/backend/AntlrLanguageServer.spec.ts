@@ -12,9 +12,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import {
-    CodeActionKind, CodeActionType, DiagnosticSeverity, FileChangeType, GrammarType, IAnalysisChangedEvent,
-    ICancellationToken, ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IGrammarInfo, IRailroadDiagramResult,
-    IRange, ISentenceGenerationOptions, ISymbolInfo, ITextEdit, IWorkspaceEdit, SymbolKind,
+    CodeActionKind, CodeActionType, DiagnosticSeverity, DiagnosticTag, FileChangeType, GrammarType,
+    IAnalysisChangedEvent, ICancellationToken, ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IGrammarInfo,
+    IRailroadDiagramResult, IRange, ISentenceGenerationOptions, ISymbolInfo, ITextEdit, IWorkspaceEdit, SymbolKind,
     type IAntlrLanguageService,
 } from "../../src/language-service/api/index.js";
 import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
@@ -22,8 +22,9 @@ import { AntlrLanguageServer } from "../../src/language-service/lsp/AntlrLanguag
 import { LspError } from "../../src/language-service/lsp/LspError.js";
 import {
     LspCompletionItemKind, LspSymbolKind, LspTextDocumentSyncKind, type ILspMessageConnection, type LspCompletionItem,
-    type LspDocumentSymbol, type LspInitializeResult, type LspLocation, type LspNotificationHandler,
-    type LspRequestHandler, type LspResponseMessage,
+    type LspDocumentLink, type LspDocumentSymbol, type LspFoldingRange, type LspInitializeResult, type LspLocation,
+    type LspNotificationHandler, type LspRequestHandler, type LspResponseMessage, type LspSelectionRange,
+    type LspWorkspaceSymbol,
 } from "../../src/language-service/lsp/LspTypes.js";
 import { CancellationToken } from "../../src/language-service/workspace/CancellationToken.js";
 import { EventEmitter } from "../../src/language-service/workspace/EventEmitter.js";
@@ -202,6 +203,20 @@ const createService = () => {
         }),
         getDocumentSymbols: vi.fn(() => {
             return resolved([symbolInfo]);
+        }),
+        getDocumentLinks: vi.fn(() => {
+            return resolved([{ range, target: "file:///workspace/Lib.g4", tooltip: "Open Lib.g4" }]);
+        }),
+        getFoldingRanges: vi.fn(() => {
+            return resolved([{ startLine: 1, endLine: 3, kind: "region" as const }]);
+        }),
+        getSelectionRanges: vi.fn<IAntlrLanguageService["getSelectionRanges"]>((_uri, positions) => {
+            return resolved(positions.map((position) => {
+                return { range: { start: position, end: position } };
+            }));
+        }),
+        getWorkspaceSymbols: vi.fn(() => {
+            return resolved([symbolInfo, actionInfo]);
         }),
         getSymbolInfo: vi.fn(() => {
             return resolved(symbolInfo);
@@ -405,6 +420,10 @@ describe("AntlrLanguageServer", () => {
                 save: true,
             },
             documentSymbolProvider: true,
+            documentLinkProvider: { resolveProvider: false },
+            foldingRangeProvider: true,
+            selectionRangeProvider: true,
+            workspaceSymbolProvider: true,
             definitionProvider: true,
             referencesProvider: true,
             completionProvider: { resolveProvider: false },
@@ -822,7 +841,12 @@ describe("AntlrLanguageServer", () => {
             newName: "renamed",
         }) as IWorkspaceEdit;
         expect(service.getRenameEdits).toHaveBeenCalledWith(uri, position, "renamed", defaultToken);
-        expect(rename).toEqual({ changes: { [uri]: [{ range, newText: "renamed" }] } });
+        expect(rename).toEqual({
+            documentChanges: [{
+                textDocument: { uri, version: null },
+                edits: [{ range, newText: "renamed" }],
+            }],
+        });
 
         vi.mocked(service.getRenameEdits).mockResolvedValueOnce(undefined);
         expect(await connection.request("textDocument/rename", {
@@ -882,6 +906,69 @@ describe("AntlrLanguageServer", () => {
         server.dispose();
     });
 
+    it("Maps document links, folding ranges, selection ranges and workspace symbols", async () => {
+        const connection = createConnection();
+        const { service } = createService();
+        const server = new AntlrLanguageServer(service, connection);
+        await initialize(connection);
+
+        const links = await connection.request("textDocument/documentLink", {
+            textDocument: { uri },
+        }) as LspDocumentLink[];
+        expect(service.getDocumentLinks).toHaveBeenCalledWith(uri, defaultToken);
+        expect(links).toEqual([{
+            range,
+            target: "file:///workspace/Lib.g4",
+            tooltip: "Open Lib.g4",
+        }]);
+
+        const foldingRanges = await connection.request("textDocument/foldingRange", {
+            textDocument: { uri },
+        }) as LspFoldingRange[];
+        expect(service.getFoldingRanges).toHaveBeenCalledWith(uri, defaultToken);
+        expect(foldingRanges).toEqual([{ startLine: 1, endLine: 3, kind: "region" }]);
+
+        const positions = [range.start, range.end];
+        const selectionRange = {
+            range,
+            parent: { range: definitionRange },
+        };
+        vi.mocked(service.getSelectionRanges).mockResolvedValueOnce([selectionRange]);
+        const selectionRanges = await connection.request("textDocument/selectionRange", {
+            textDocument: { uri },
+            positions,
+        }) as LspSelectionRange[];
+        expect(service.getSelectionRanges).toHaveBeenCalledWith(uri, positions, defaultToken);
+        expect(selectionRanges).toEqual([selectionRange]);
+
+        const workspaceSymbols = await connection.request("workspace/symbol", {
+            query: "rule",
+        }) as LspWorkspaceSymbol[];
+        expect(service.getWorkspaceSymbols).toHaveBeenCalledWith("rule", defaultToken);
+        expect(workspaceSymbols).toEqual([
+            {
+                name: "rule",
+                kind: LspSymbolKind.Function,
+                location: { uri, range: definitionRange },
+            },
+            {
+                name: "@members",
+                kind: LspSymbolKind.Method,
+                location: {
+                    uri,
+                    range: {
+                        start: { line: 0, character: 0 },
+                        end: { line: 0, character: 0 },
+                    },
+                },
+            },
+        ]);
+
+        await expect(connection.request("workspace/symbol", {})).rejects.toThrow(LspError);
+
+        server.dispose();
+    });
+
     it("Maps diagnostic severities into LSP diagnostic reports", async () => {
         const connection = createConnection();
         const { service } = createService();
@@ -893,6 +980,17 @@ describe("AntlrLanguageServer", () => {
             { range, severity: DiagnosticSeverity.Warning, message: "warning", source: "antlr-ng", code: "W" },
             { range, severity: DiagnosticSeverity.Information, message: "info", source: "antlr-ng" },
             { range, severity: DiagnosticSeverity.Hint, message: "hint", source: "antlr-ng" },
+            {
+                range,
+                severity: DiagnosticSeverity.Warning,
+                message: "unreachable",
+                source: "antlr-ng",
+                tags: [DiagnosticTag.Unnecessary],
+                relatedInformation: [{
+                    location: { uri, range: definitionRange },
+                    message: "Overlapped by rule",
+                }],
+            },
         ];
         vi.mocked(service.getDiagnostics).mockResolvedValueOnce(diagnostics);
 
@@ -908,6 +1006,17 @@ describe("AntlrLanguageServer", () => {
                 { range, severity: 2, message: "warning", source: "antlr-ng", code: "W" },
                 { range, severity: 3, message: "info", source: "antlr-ng" },
                 { range, severity: 4, message: "hint", source: "antlr-ng" },
+                {
+                    range,
+                    severity: 2,
+                    message: "unreachable",
+                    source: "antlr-ng",
+                    tags: [1],
+                    relatedInformation: [{
+                        location: { uri, range: definitionRange },
+                        message: "Overlapped by rule",
+                    }],
+                },
             ],
         });
 
@@ -1419,7 +1528,12 @@ describe("AntlrLanguageServer", () => {
             {
                 title: "Inline rule 'rule'",
                 kind: CodeActionKind.RefactorInline,
-                edit: { changes: { [uri]: [{ range, newText: "(A)" }] } },
+                edit: {
+                    documentChanges: [{
+                        textDocument: { uri, version: null },
+                        edits: [{ range, newText: "(A)" }],
+                    }],
+                },
             },
             {
                 title: "Left factor alternatives",
@@ -1445,7 +1559,14 @@ describe("AntlrLanguageServer", () => {
             name: "extracted",
             replaceIdentical: true,
         }, defaultToken);
-        expect(extractResult).toEqual({ edit: { changes: { [uri]: [{ range, newText: "extracted" }] } } });
+        expect(extractResult).toEqual({
+            edit: {
+                documentChanges: [{
+                    textDocument: { uri, version: null },
+                    edits: [{ range, newText: "extracted" }],
+                }],
+            },
+        });
 
         await connection.request("antlr/getRefactoringEdits", {
             uri,
@@ -1598,9 +1719,17 @@ describe("AntlrLanguageServer", () => {
         });
         expect(multiFileResult).toEqual({
             edit: {
-                changes: {},
-                creates: { [createdUri]: "grammar Combined;\n" },
-                deletes: [uri],
+                documentChanges: [
+                    { kind: "create", uri: createdUri },
+                    {
+                        textDocument: { uri: createdUri, version: null },
+                        edits: [{
+                            range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+                            newText: "grammar Combined;\n",
+                        }],
+                    },
+                    { kind: "delete", uri },
+                ],
             },
             warnings: ["The lexer option 'superClass' cannot be preserved in a combined grammar and was omitted."],
         });
@@ -1641,7 +1770,12 @@ describe("AntlrLanguageServer", () => {
             range,
             title: "Left factor alternatives",
             description: "The alternatives share the prefix \"a b\".",
-            edit: { changes: { [uri]: [{ range, newText: "(A)" }] } },
+            edit: {
+                documentChanges: [{
+                    textDocument: { uri, version: null },
+                    edits: [{ range, newText: "(A)" }],
+                }],
+            },
         }]);
 
         const leftRecursionPredicates = await connection.request("antlr/getLeftRecursionPredicates", { uri });
