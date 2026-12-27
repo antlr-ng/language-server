@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LspConnection } from "../../src/language-service/lsp/LspConnection.js";
 import { LspError } from "../../src/language-service/lsp/LspError.js";
-import type { LspResponseMessage } from "../../src/language-service/lsp/LspTypes.js";
+import type { LspRequestMessage, LspResponseMessage } from "../../src/language-service/lsp/LspTypes.js";
 
 const encodeMessage = (message: unknown): Buffer => {
     const body = Buffer.from(JSON.stringify(message), "utf8");
@@ -130,6 +130,40 @@ describe("LspConnection", () => {
         expect(messages[0]).toEqual({ jsonrpc: "2.0", id: 2, result: "pong" });
 
         connection.dispose();
+    });
+
+    it("Sends server requests and resolves client responses", async () => {
+        const input = new PassThrough();
+        const output = new PassThrough();
+        const messages = readMessages(output);
+        const connection = new LspConnection(input, output);
+        connection.listen();
+
+        const result = connection.sendRequest("client/registerCapability", { registrations: [] });
+        await waitForMessages(messages, 1);
+        const request = messages[0] as LspRequestMessage;
+        expect(request).toMatchObject({
+            jsonrpc: "2.0",
+            method: "client/registerCapability",
+            params: { registrations: [] },
+        });
+        input.write(encodeMessage({ jsonrpc: "2.0", id: request.id, result: null }));
+        await expect(result).resolves.toBeNull();
+
+        const failing = connection.sendRequest("client/ping");
+        await waitForMessages(messages, 2);
+        const secondRequest = messages[1] as LspRequestMessage;
+        input.write(encodeMessage({
+            jsonrpc: "2.0",
+            id: secondRequest.id,
+            error: { code: -32601, message: "Method not found" },
+        }));
+        await expect(failing).rejects.toMatchObject({ code: -32601, message: "Method not found" });
+
+        const pending = connection.sendRequest("client/wait");
+        const pendingAssertion = expect(pending).rejects.toThrow("The connection is disposed.");
+        connection.dispose();
+        await pendingAssertion;
     });
 
     it("Returns a null result for handlers without a return value", async () => {

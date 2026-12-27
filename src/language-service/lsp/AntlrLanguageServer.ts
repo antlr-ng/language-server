@@ -4,21 +4,21 @@
  */
 
 import type { Readable, Writable } from "node:stream";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import type { IAntlrLanguageService } from "../api/IAntlrLanguageService.js";
 import { CodeActionType, SymbolKind } from "../api/enums.js";
 import {
-    DiagnosticSeverity, type ICancellationToken, type ICodeAction, type ICodeActionContext, type ICombineGrammarRequest,
-    type ICompletionItem, type IDiagnostic, type IDiagnosticsChangedEvent, type IExtractRuleRequest,
-    type IExtractRulesToGrammarRequest, type IFormattingOptions,
+    DiagnosticSeverity, FileChangeType, type ICancellationToken, type ICodeAction, type ICodeActionContext,
+    type ICombineGrammarRequest, type ICompletionItem, type IDiagnostic, type IDiagnosticsChangedEvent,
+    type IExtractRuleRequest, type IExtractRulesToGrammarRequest, type IFileEvent, type IFormattingOptions,
     type IGrammarConversionOptions, type IGrammarConversionResult, type IImprovement, type IInitializationOptions,
     type IInitializeParams, type IInlineRuleRequest, type ILeftRecursionConversionRequest, type ILeftRecursionPredicate,
     type ILexTestResult, type IParseTestResult, type IPosition, type IPrecedenceOperator, type IPrecedenceTable,
     type IPrecedenceTableRequest, type IRailroadDiagramOptions, type IRailroadDiagramResult,
     type IRange, type IRefactoringRequest, type IRefactoringResult, type IRuleAtPosition, type IRuleMappings,
     type ISentenceGenerationOptions, type ISplitGrammarRequest, type ISymbolInfo, type ITextDocumentContentChange,
-    type IWorkspaceEdit,
+    type IWorkspaceEdit, type IWorkspaceFolder,
 } from "../api/types.js";
 import { LspConnection } from "./LspConnection.js";
 import { LspError } from "./LspError.js";
@@ -26,8 +26,8 @@ import {
     LspCompletionItemKind, LspMessageType, LspSymbolKind, LspTextDocumentSyncKind, type ILspMessageConnection,
     type LspCodeAction, type LspCompletionItem, type LspDiagnostic, type LspDocumentDiagnosticReport,
     type LspDocumentSymbol, type LspHover, type LspInitializeResult, type LspLocation, type LspLogMessageParams,
-    type LspNotificationHandler, type LspPublishDiagnosticsParams, type LspRequestHandler, type LspTextEdit,
-    type LspTraceValue, type LspWorkspaceEdit,
+    type LspNotificationHandler, type LspPublishDiagnosticsParams, type LspRegisterCapabilityParams,
+    type LspRequestHandler, type LspTextEdit, type LspTraceValue, type LspWorkspaceEdit,
 } from "./LspTypes.js";
 
 type ServerState = "uninitialized" | "initialized" | "shutdown";
@@ -44,6 +44,8 @@ export class AntlrLanguageServer {
     private disposed = false;
     private state: ServerState = "uninitialized";
     private traceLevel: LspTraceValue = "off";
+    private watcherBaseUris: string[] = [];
+    private dynamicWatcherRegistration = false;
 
     public constructor(private readonly service: IAntlrLanguageService,
         private readonly connection: ILspMessageConnection, private readonly onExit?: (code: number) => void) {
@@ -172,6 +174,41 @@ export class AntlrLanguageServer {
             AntlrLanguageServer.requiredField(record, "uri", context),
             context,
         );
+    }
+
+    private static workspaceFolders(value: unknown, context: string): IWorkspaceFolder[] {
+        if (value === undefined || value === null) {
+            return [];
+        }
+
+        return AntlrLanguageServer.array(value, context).map((entry) => {
+            const record = AntlrLanguageServer.record(entry, context);
+
+            return {
+                uri: AntlrLanguageServer.uriField(record, context),
+                name: AntlrLanguageServer.requiredString(
+                    AntlrLanguageServer.requiredField(record, "name", context),
+                    context,
+                ),
+            };
+        });
+    }
+
+    private static fileChangeType(value: unknown, context: string): FileChangeType {
+        switch (value) {
+            case 1: {
+                return FileChangeType.Created;
+            }
+            case 2: {
+                return FileChangeType.Changed;
+            }
+            case 3: {
+                return FileChangeType.Deleted;
+            }
+            default: {
+                throw new LspError(-32602, `Parameter for ${context} must be a file change type.`);
+            }
+        }
     }
 
     private static documentUri(record: Record<string, unknown>, context: string): string {
@@ -865,14 +902,23 @@ export class AntlrLanguageServer {
             this.setTrace(params);
         });
 
+        this.registerNotification("initialized", () => {
+            this.initialized();
+        });
         this.registerNotification("workspace/didChangeConfiguration", (params) => {
             this.didChangeConfiguration(params);
+        });
+        this.registerNotification("workspace/didChangeWatchedFiles", (params) => {
+            this.didChangeWatchedFiles(params);
         });
         this.registerNotification("textDocument/didOpen", (params) => {
             this.didOpen(params);
         });
         this.registerNotification("textDocument/didChange", (params) => {
             this.didChange(params);
+        });
+        this.registerNotification("textDocument/didSave", (params) => {
+            this.didSave(params);
         });
         this.registerNotification("textDocument/didClose", (params) => {
             this.didClose(params);
@@ -1103,6 +1149,7 @@ export class AntlrLanguageServer {
         const record = AntlrLanguageServer.record(params, context);
         const rootUri = AntlrLanguageServer.optionalString(record.rootUri, context);
         const rootPath = AntlrLanguageServer.optionalString(record.rootPath, context);
+        const workspaceFolders = AntlrLanguageServer.workspaceFolders(record.workspaceFolders, context);
         const initOptions = AntlrLanguageServer.optionalRecord(record.initializationOptions, context);
         let baseDir = initOptions
             ? AntlrLanguageServer.optionalString(initOptions.baseDir, context)
@@ -1122,6 +1169,23 @@ export class AntlrLanguageServer {
             baseDir = rootPath;
         }
 
+        const clientCapabilities = AntlrLanguageServer.optionalRecord(record.capabilities, context);
+        const workspaceCapabilities = clientCapabilities
+            ? AntlrLanguageServer.optionalRecord(clientCapabilities.workspace, context)
+            : undefined;
+        const watchedFiles = workspaceCapabilities
+            ? AntlrLanguageServer.optionalRecord(workspaceCapabilities.didChangeWatchedFiles, context)
+            : undefined;
+        this.dynamicWatcherRegistration = watchedFiles?.dynamicRegistration === true;
+        this.watcherBaseUris = workspaceFolders.map((folder) => {
+            return folder.uri;
+        });
+        if (this.watcherBaseUris.length === 0 && rootUri?.startsWith("file:")) {
+            this.watcherBaseUris.push(rootUri);
+        } else if (this.watcherBaseUris.length === 0 && rootPath !== undefined) {
+            this.watcherBaseUris.push(pathToFileURL(rootPath).toString());
+        }
+
         const initializationOptions: IInitializationOptions = {};
         if (baseDir !== undefined) {
             initializationOptions.baseDir = baseDir;
@@ -1133,6 +1197,9 @@ export class AntlrLanguageServer {
         const initParams: IInitializeParams = {};
         if (rootUri !== undefined) {
             initParams.rootUri = rootUri;
+        }
+        if (workspaceFolders.length > 0) {
+            initParams.workspaceFolders = workspaceFolders;
         }
         if (Object.keys(initializationOptions).length > 0) {
             initParams.initializationOptions = initializationOptions;
@@ -1147,6 +1214,7 @@ export class AntlrLanguageServer {
                 textDocumentSync: {
                     openClose: true,
                     change: LspTextDocumentSyncKind.Incremental,
+                    save: true,
                 },
                 documentSymbolProvider: true,
                 definitionProvider: true,
@@ -1168,6 +1236,41 @@ export class AntlrLanguageServer {
                 name: "antlr-ng-language-server",
             },
         };
+    }
+
+    private initialized(): void {
+        if (this.dynamicWatcherRegistration) {
+            this.registerFileWatchers();
+        }
+    }
+
+    private registerFileWatchers(): void {
+        const patterns = ["**/*.g4", "**/*.tokens"];
+        const watchers: Array<{ globPattern: string | { baseUri: string; pattern: string; }; }> = [];
+        if (this.watcherBaseUris.length === 0) {
+            for (const pattern of patterns) {
+                watchers.push({ globPattern: pattern });
+            }
+        } else {
+            for (const baseUri of this.watcherBaseUris) {
+                for (const pattern of patterns) {
+                    watchers.push({ globPattern: { baseUri, pattern } });
+                }
+            }
+        }
+
+        const params: LspRegisterCapabilityParams = {
+            registrations: [{
+                id: "antlr-ng-file-watchers",
+                method: "workspace/didChangeWatchedFiles",
+                registerOptions: { watchers },
+            }],
+        };
+        void this.connection.sendRequest("client/registerCapability", params).catch((error: unknown) => {
+            if (!this.disposed) {
+                this.reportError(error);
+            }
+        });
     }
 
     private didOpen(params: unknown): void {
@@ -1227,12 +1330,41 @@ export class AntlrLanguageServer {
         this.service.didChange({ uri, version }, changes);
     }
 
+    private didSave(params: unknown): void {
+        const context = "textDocument/didSave";
+        const record = AntlrLanguageServer.record(params, context);
+        const uri = AntlrLanguageServer.documentUri(record, context);
+
+        this.service.didSave({ uri });
+    }
+
     private didClose(params: unknown): void {
         const context = "textDocument/didClose";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.documentUri(record, context);
 
         this.service.didClose({ uri });
+    }
+
+    private didChangeWatchedFiles(params: unknown): void {
+        const context = "workspace/didChangeWatchedFiles";
+        const record = AntlrLanguageServer.record(params, context);
+        const changes = AntlrLanguageServer.array(
+            AntlrLanguageServer.requiredField(record, "changes", context),
+            context,
+        );
+        const events: IFileEvent[] = changes.map((change) => {
+            const changeRecord = AntlrLanguageServer.record(change, context);
+
+            return {
+                uri: AntlrLanguageServer.uriField(changeRecord, context),
+                type: AntlrLanguageServer.fileChangeType(
+                    AntlrLanguageServer.requiredField(changeRecord, "type", context),
+                    context,
+                ),
+            };
+        });
+        this.service.didChangeWatchedFiles(events);
     }
 
     private didChangeConfiguration(params: unknown): void {

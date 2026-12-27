@@ -129,10 +129,11 @@ Configuration comes from client settings only; there is no workspace configurati
 
 | Method | Support |
 |--------|---------|
-| `initialize`, `shutdown`, `exit` | Lifecycle handling with standard state errors |
+| `initialize`, `shutdown`, `exit` | Lifecycle handling with standard state errors; workspace folders are used for document resolution |
 | `$/cancelRequest` | Request cancellation with `RequestCancelled` (`-32800`) errors |
 | `$/setTrace` | Enables basic request and notification tracing via `window/logMessage` |
-| `textDocument/didOpen`, `didChange`, `didClose` | Document synchronization with incremental changes |
+| `textDocument/didOpen`, `didChange`, `didSave`, `didClose` | Document synchronization with incremental changes and save notifications |
+| `workspace/didChangeWatchedFiles` | Watched grammar and token file changes; watchers are registered dynamically when supported |
 | `workspace/didChangeConfiguration` | Settings listed above |
 | `textDocument/documentSymbol` | Hierarchical document symbols |
 | `textDocument/definition` | Go to definition, including imported grammars and `tokenVocab` |
@@ -152,9 +153,17 @@ exit code `0` when `shutdown` was requested and `1` otherwise.
 Server errors and status messages are reported through `window/logMessage` and additionally written to standard error
 when the server runs as a process. Notification handler failures are logged rather than silently dropped.
 
-Not yet supported: `textDocument/didSave`, `workspace/didChangeWatchedFiles`, workspace folders, `workspace/symbol`,
-`textDocument/documentLink`, `textDocument/foldingRange`, `textDocument/semanticTokens` and
-`textDocument/selectionRange`. These are tracked in [antlr-ng/language-server#3](https://github.com/antlr-ng/language-server/issues/3).
+Workspace folders are the resolution and watcher frame: each document uses the workspace folder containing it as its
+base directory, falling back to `rootUri`/`rootPath` (or the configured `baseDir`). The analysis unit remains the
+grammar with its `import`/`tokenVocab` graph. Only open documents are analyzed proactively; dependencies are loaded
+from disk on demand. `textDocument/didSave` re-analyzes the saved document and its dependent grammars, and external
+changes reported through `workspace/didChangeWatchedFiles` invalidate dependencies and re-analyze affected open
+documents. When the client advertises dynamic registration for watched files, the server registers watchers for
+`**/*.g4` and `**/*.tokens` in each workspace folder (or the root folder) after the `initialized` notification.
+
+Not yet supported: `workspace/symbol`, `textDocument/documentLink`, `textDocument/foldingRange`,
+`textDocument/semanticTokens` and `textDocument/selectionRange`. These are tracked in
+[antlr-ng/language-server#3](https://github.com/antlr-ng/language-server/issues/3).
 
 ### antlr/* requests
 

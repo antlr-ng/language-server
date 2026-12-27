@@ -259,17 +259,46 @@ export interface LspDocumentRangeFormattingParams extends LspDocumentFormattingP
     range: IRange;
 }
 
+export interface LspWorkspaceFolder {
+    uri: string;
+    name: string;
+}
+
 export interface LspInitializeParams {
     rootUri?: string | null;
     rootPath?: string | null;
+    workspaceFolders?: LspWorkspaceFolder[] | null;
     initializationOptions?: unknown;
     capabilities?: unknown;
+}
+
+export interface LspDidSaveTextDocumentParams {
+    textDocument: LspTextDocumentIdentifier;
+    text?: string;
+}
+
+export interface LspDidChangeWatchedFilesParams {
+    changes: Array<{
+        uri: string;
+        type: number;
+    }>;
+}
+
+export interface LspRegistration {
+    id: string;
+    method: string;
+    registerOptions?: unknown;
+}
+
+export interface LspRegisterCapabilityParams {
+    registrations: LspRegistration[];
 }
 
 export interface LspServerCapabilities {
     textDocumentSync: {
         openClose: boolean;
         change: LspTextDocumentSyncKind;
+        save: boolean;
     };
     documentSymbolProvider: boolean;
     definitionProvider: boolean;
@@ -391,4 +420,5 @@ export interface ILspMessageConnection {
     onRequest(method: string, handler: LspRequestHandler): void;
     onNotification(method: string, handler: LspNotificationHandler): void;
     sendNotification(method: string, params?: unknown): void;
+    sendRequest(method: string, params?: unknown): Promise<unknown>;
 }

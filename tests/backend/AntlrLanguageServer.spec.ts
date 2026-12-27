@@ -12,9 +12,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import {
-    CodeActionKind, CodeActionType, DiagnosticSeverity, GrammarType, IAnalysisChangedEvent, ICancellationToken,
-    ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IGrammarInfo, IRailroadDiagramResult, IRange,
-    ISentenceGenerationOptions, ISymbolInfo, ITextEdit, IWorkspaceEdit, SymbolKind, type IAntlrLanguageService,
+    CodeActionKind, CodeActionType, DiagnosticSeverity, FileChangeType, GrammarType, IAnalysisChangedEvent,
+    ICancellationToken, ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IGrammarInfo, IRailroadDiagramResult,
+    IRange, ISentenceGenerationOptions, ISymbolInfo, ITextEdit, IWorkspaceEdit, SymbolKind,
+    type IAntlrLanguageService,
 } from "../../src/language-service/api/index.js";
 import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
 import { AntlrLanguageServer } from "../../src/language-service/lsp/AntlrLanguageServer.js";
@@ -29,6 +30,7 @@ import { EventEmitter } from "../../src/language-service/workspace/EventEmitter.
 
 interface ITestConnection extends ILspMessageConnection {
     notifications: Array<{ method: string; params?: unknown; }>;
+    clientRequests: Array<{ method: string; params?: unknown; }>;
     request(method: string, params?: unknown, token?: ICancellationToken): Promise<unknown>;
     notify(method: string, params?: unknown): unknown;
 }
@@ -128,9 +130,11 @@ const createConnection = (): ITestConnection => {
     const requestHandlers = new Map<string, LspRequestHandler>();
     const notificationHandlers = new Map<string, LspNotificationHandler>();
     const notifications: Array<{ method: string; params?: unknown; }> = [];
+    const clientRequests: Array<{ method: string; params?: unknown; }> = [];
 
     return {
         notifications,
+        clientRequests,
         onRequest: (method, handler) => {
             requestHandlers.set(method, handler);
         },
@@ -139,6 +143,11 @@ const createConnection = (): ITestConnection => {
         },
         sendNotification: (method, params) => {
             notifications.push(params === undefined ? { method } : { method, params });
+        },
+        sendRequest: (method, params) => {
+            clientRequests.push(params === undefined ? { method } : { method, params });
+
+            return resolved(null);
         },
         request: (method, params, token) => {
             const handler = requestHandlers.get(method);
@@ -173,7 +182,9 @@ const createService = () => {
         dispose: vi.fn(),
         didOpen: vi.fn(),
         didChange: vi.fn(),
+        didSave: vi.fn(),
         didClose: vi.fn(),
+        didChangeWatchedFiles: vi.fn(),
         getDiagnostics: vi.fn(() => {
             return resolved([diagnostic]);
         }),
@@ -391,6 +402,7 @@ describe("AntlrLanguageServer", () => {
             textDocumentSync: {
                 openClose: true,
                 change: LspTextDocumentSyncKind.Incremental,
+                save: true,
             },
             documentSymbolProvider: true,
             definitionProvider: true,
@@ -590,6 +602,117 @@ describe("AntlrLanguageServer", () => {
         } finally {
             errorSpy.mockRestore();
         }
+    });
+
+    it("Initializes workspace folders and registers file watchers when supported", async () => {
+        const connection = createConnection();
+        const { service } = createService();
+        new AntlrLanguageServer(service, connection);
+        const folderA = "file:///workspace/a";
+        const folderB = "file:///workspace/b";
+
+        await connection.request("initialize", {
+            workspaceFolders: [
+                { uri: folderA, name: "a" },
+                { uri: folderB, name: "b" },
+            ],
+            capabilities: {
+                workspace: {
+                    didChangeWatchedFiles: {
+                        dynamicRegistration: true,
+                    },
+                },
+            },
+        });
+        expect(service.initialize).toHaveBeenCalledWith({
+            workspaceFolders: [
+                { uri: folderA, name: "a" },
+                { uri: folderB, name: "b" },
+            ],
+        });
+        expect(connection.clientRequests).toEqual([]);
+
+        await connection.notify("initialized");
+        expect(connection.clientRequests).toEqual([{
+            method: "client/registerCapability",
+            params: {
+                registrations: [{
+                    id: "antlr-ng-file-watchers",
+                    method: "workspace/didChangeWatchedFiles",
+                    registerOptions: {
+                        watchers: [
+                            { globPattern: { baseUri: folderA, pattern: "**/*.g4" } },
+                            { globPattern: { baseUri: folderA, pattern: "**/*.tokens" } },
+                            { globPattern: { baseUri: folderB, pattern: "**/*.g4" } },
+                            { globPattern: { baseUri: folderB, pattern: "**/*.tokens" } },
+                        ],
+                    },
+                }],
+            },
+        }]);
+
+        const plainConnection = createConnection();
+        const { service: plainService } = createService();
+        new AntlrLanguageServer(plainService, plainConnection);
+        await plainConnection.request("initialize", {});
+        await plainConnection.notify("initialized");
+        expect(plainConnection.clientRequests).toEqual([]);
+
+        const rootConnection = createConnection();
+        const { service: rootService } = createService();
+        new AntlrLanguageServer(rootService, rootConnection);
+        const rootUri = "file:///workspace/root";
+        await rootConnection.request("initialize", {
+            rootUri,
+            capabilities: {
+                workspace: {
+                    didChangeWatchedFiles: {
+                        dynamicRegistration: true,
+                    },
+                },
+            },
+        });
+        await rootConnection.notify("initialized");
+        expect(rootConnection.clientRequests).toEqual([{
+            method: "client/registerCapability",
+            params: {
+                registrations: [{
+                    id: "antlr-ng-file-watchers",
+                    method: "workspace/didChangeWatchedFiles",
+                    registerOptions: {
+                        watchers: [
+                            { globPattern: { baseUri: rootUri, pattern: "**/*.g4" } },
+                            { globPattern: { baseUri: rootUri, pattern: "**/*.tokens" } },
+                        ],
+                    },
+                }],
+            },
+        }]);
+    });
+
+    it("Maps didSave and watched file notifications", async () => {
+        const connection = createConnection();
+        const { service } = createService();
+        new AntlrLanguageServer(service, connection);
+        await initialize(connection);
+
+        await connection.notify("textDocument/didSave", {
+            textDocument: { uri },
+        });
+        expect(service.didSave).toHaveBeenCalledWith({ uri });
+
+        await connection.notify("workspace/didChangeWatchedFiles", {
+            changes: [
+                { uri: "file:///workspace/Created.g4", type: 1 },
+                { uri: "file:///workspace/Changed.g4", type: 2 },
+                { uri: "file:///workspace/Deleted.g4", type: 3 },
+            ],
+        });
+        expect(service.didChangeWatchedFiles).toHaveBeenCalledWith([
+            { uri: "file:///workspace/Created.g4", type: FileChangeType.Created },
+            { uri: "file:///workspace/Changed.g4", type: FileChangeType.Changed },
+            { uri: "file:///workspace/Deleted.g4", type: FileChangeType.Deleted },
+        ]);
     });
 
     it("Maps standard navigation, completion, rename and formatting requests", async () => {

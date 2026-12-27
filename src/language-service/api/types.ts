@@ -137,9 +137,29 @@ export interface IInitializationOptions {
     importDir?: string;
 }
 
+/** A workspace folder as reported by the client during initialization. */
+export interface IWorkspaceFolder {
+    uri: string;
+    name: string;
+}
+
 export interface IInitializeParams {
     rootUri?: string;
+    workspaceFolders?: IWorkspaceFolder[];
     initializationOptions?: IInitializationOptions;
+}
+
+/** Kind of a file system change reported by the client. */
+export enum FileChangeType {
+    Created = 1,
+    Changed = 2,
+    Deleted = 3,
+}
+
+/** A changed file reported through watched file notifications. */
+export interface IFileEvent {
+    uri: string;
+    type: FileChangeType;
 }
 
 export interface IAntlrSettings {

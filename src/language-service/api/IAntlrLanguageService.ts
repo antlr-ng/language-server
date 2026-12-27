@@ -5,8 +5,8 @@
 
 import type {
     CodeActionType, IAnalysisChangedEvent, IAnalysisSnapshot, IAntlrSettings, ICancellationToken, ICodeAction,
-    ICodeActionContext, ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IEvent, IFormattingOptions,
-    IGrammarConversionOptions, IGrammarConversionResult, IGrammarInfo,
+    ICodeActionContext, ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IEvent, IFileEvent,
+    IFormattingOptions, IGrammarConversionOptions, IGrammarConversionResult, IGrammarInfo,
     IImprovement, IInitializeParams, ILeftRecursionPredicate, ILexTestResult, ILocation, IParseTestResult, IPosition,
     IPrecedenceTable, IRailroadDiagramOptions, IRailroadDiagramResult, IRefactoringRequest, IRefactoringResult,
     IRuleAtPosition, IRange, ISentenceGenerationOptions, ISymbolInfo, ITextDocumentContentChange,
@@ -27,7 +27,9 @@ export interface IAntlrLanguageService {
 
     didOpen(document: ITextDocumentItem): void;
     didChange(document: IVersionedTextDocumentIdentifier, changes: ITextDocumentContentChange[]): void;
+    didSave(document: ITextDocumentIdentifier): void;
     didClose(document: ITextDocumentIdentifier): void;
+    didChangeWatchedFiles(events: IFileEvent[]): void;
 
     onDidChangeDiagnostics: IEvent<IDiagnosticsChangedEvent>;
     onDidChangeAnalysis: IEvent<IAnalysisChangedEvent>;

@@ -9,7 +9,7 @@ import { CancellationToken } from "../workspace/CancellationToken.js";
 import { LspError } from "./LspError.js";
 import type {
     ILspMessageConnection, LspId, LspNotificationHandler, LspNotificationMessage, LspRequestHandler,
-    LspResponseMessage,
+    LspRequestMessage, LspResponseMessage,
 } from "./LspTypes.js";
 
 /** JSON-RPC connection over Node.js streams using the LSP base protocol. */
@@ -19,6 +19,10 @@ export class LspConnection implements ILspMessageConnection {
     private readonly requestHandlers = new Map<string, LspRequestHandler>();
     private readonly notificationHandlers = new Map<string, LspNotificationHandler>();
     private readonly pendingTokens = new Map<LspId, CancellationToken>();
+    private readonly pendingClientRequests = new Map<LspId, {
+        resolve: (value: unknown) => void;
+        reject: (reason: Error) => void;
+    }>();
     private readonly dataHandler: (chunk: Buffer | string) => void;
     private readonly endHandler: () => void;
     private readonly errorHandler: (error: Error) => void;
@@ -27,6 +31,7 @@ export class LspConnection implements ILspMessageConnection {
 
     private buffer: Buffer = Buffer.alloc(0);
     private disposed = false;
+    private nextRequestId = 1;
 
     public constructor(private readonly input: Readable, private readonly output: Writable,
         errorHandler?: (error: unknown) => void) {
@@ -87,6 +92,27 @@ export class LspConnection implements ILspMessageConnection {
         this.writeMessage(notification);
     }
 
+    public sendRequest(method: string, params?: unknown): Promise<unknown> {
+        if (this.disposed) {
+            return Promise.reject(new Error("The connection is disposed."));
+        }
+
+        const id = `server-${this.nextRequestId++}`;
+        const request: LspRequestMessage = { jsonrpc: "2.0", id, method };
+        if (params !== undefined) {
+            request.params = params;
+        }
+
+        return new Promise<unknown>((resolve, reject) => {
+            this.pendingClientRequests.set(id, { resolve, reject });
+            this.writeMessage(request);
+            if (this.disposed) {
+                this.pendingClientRequests.delete(id);
+                reject(new Error("The connection is disposed."));
+            }
+        });
+    }
+
     public listen(): void {
         if (this.disposed) {
             return;
@@ -113,10 +139,23 @@ export class LspConnection implements ILspMessageConnection {
             token.cancel();
         }
         this.pendingTokens.clear();
+
+        for (const pending of this.pendingClientRequests.values()) {
+            pending.reject(new Error("The connection is disposed."));
+        }
+        this.pendingClientRequests.clear();
     }
 
     private handleMessage(value: unknown): void {
-        if (typeof value !== "object" || value === null || !("method" in value)) {
+        if (typeof value !== "object" || value === null) {
+            return;
+        }
+
+        if (!("method" in value)) {
+            if ("id" in value) {
+                this.handleResponse(value);
+            }
+
             return;
         }
 
@@ -132,6 +171,33 @@ export class LspConnection implements ILspMessageConnection {
         } else {
             this.handleNotification(method, params);
         }
+    }
+
+    private handleResponse(value: object): void {
+        const record = value as { id?: unknown; result?: unknown; error?: unknown; };
+        const id = record.id;
+        if (typeof id !== "number" && typeof id !== "string") {
+            return;
+        }
+
+        const pending = this.pendingClientRequests.get(id);
+        if (!pending) {
+            return;
+        }
+        this.pendingClientRequests.delete(id);
+
+        if (typeof record.error === "object" && record.error !== null) {
+            const errorRecord = record.error as { code?: unknown; message?: unknown; };
+            const code = typeof errorRecord.code === "number" ? errorRecord.code : -32603;
+            const message = typeof errorRecord.message === "string"
+                ? errorRecord.message
+                : "Unknown error";
+            pending.reject(new LspError(code, message));
+
+            return;
+        }
+
+        pending.resolve(record.result);
     }
 
     private handleRequest(id: LspId, method: string, params: unknown): void {
@@ -223,7 +289,7 @@ export class LspConnection implements ILspMessageConnection {
         this.writeMessage(response);
     }
 
-    private writeMessage(message: LspNotificationMessage | LspResponseMessage): void {
+    private writeMessage(message: LspNotificationMessage | LspRequestMessage | LspResponseMessage): void {
         if (this.disposed) {
             return;
         }
