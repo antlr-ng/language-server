@@ -1,23 +1,39 @@
 {
-    "name": "language-server",
-    "version": "0.1.0",
-    "description": "A language server for antlr-ng grammar files with syntactic and semantic diagnostics",
+    "name": "@antlr-ng/language-server",
+    "version": "1.0.0",
+    "description": "The antlr-ng grammar language server for .g4 files with syntactic and semantic diagnostics",
     "license": "MIT",
+    "keywords": [
+        "antlr-ng",
+        "grammar",
+        "language-server",
+        "lsp",
+        "g4"
+    ],
     "repository": {
         "type": "git",
-        "url": "https://github.com/antlr-ng/language-server"
+        "url": "git+https://github.com/antlr-ng/language-server.git"
     },
     "bugs": {
         "url": "https://github.com/antlr-ng/language-server/issues"
     },
     "homepage": "https://github.com/antlr-ng/language-server#readme",
     "type": "module",
-    "main": "./out/index.mjs",
     "bin": {
-        "antlr-ng-language-server": "./out/server.mjs"
+        "antlr-ng-language-server": "out/server.mjs"
     },
+    "files": [
+        "out",
+        "doc",
+        "README.md",
+        "THIRD_PARTY_NOTICES.md",
+        "release-notes.md"
+    ],
     "engines": {
         "node": ">=24"
+    },
+    "publishConfig": {
+        "access": "public"
     },
     "scripts": {
         "start": "node ./out/server.mjs",
@@ -29,24 +45,23 @@
         "bundle": "vite build --mode debug",
         "bundle:package": "vite build --mode production",
         "build": "npm run bundle",
-        "build:package": "npm run bundle:package"
+        "build:package": "npm run bundle:package",
+        "prepack": "npm run build:package"
     },
     "allowScripts": {
         "esbuild": true,
         "fsevents": true
     },
-    "dependencies": {
-        "@antlr-ng/antlr-ng": "2.1.0",
-        "@unicode/unicode-18.0.0": "2.1.1",
-        "antlr-format": "2.1.5",
-        "antlr4-c3": "3.5.1",
-        "antlr4ng": "3.1.0"
-    },
     "devDependencies": {
+        "@antlr-ng/antlr-ng": "2.1.0",
         "@eslint/js": "10.0.1",
         "@stylistic/eslint-plugin": "6.1.0",
         "@types/node": "26.6.12",
+        "@unicode/unicode-18.0.0": "2.1.1",
         "@vitest/coverage-v8": "5.1.2",
+        "antlr-format": "2.1.5",
+        "antlr4-c3": "3.5.1",
+        "antlr4ng": "3.1.0",
         "eslint": "10.17.0",
         "eslint-plugin-jsdoc": "65.8.4",
         "eslint-plugin-prefer-arrow": "1.2.3",

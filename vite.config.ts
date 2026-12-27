@@ -1,4 +1,6 @@
+import { chmodSync } from "node:fs";
 import { builtinModules } from "node:module";
+import { resolve } from "node:path";
 
 import { defineConfig, esmExternalRequirePlugin } from "vite";
 
@@ -6,31 +8,28 @@ const nodeBuiltins = builtinModules.flatMap((moduleName) => {
     return [moduleName, `node:${moduleName}`];
 });
 
-const runtimeDependencies = [
-    "@antlr-ng/antlr-ng",
-    "@unicode/unicode-18.0.0",
-    "antlr-format",
-    "antlr4-c3",
-    "antlr4ng",
-];
-
 export default defineConfig(({ mode }) => {
     return {
         plugins: [
             // Bundled CommonJS dependencies still call require() for Node builtins. Convert those calls into ESM
-            // imports so the library output does not need a require function.
+            // imports so the standalone output does not need a require function.
             esmExternalRequirePlugin({ external: nodeBuiltins }),
+            {
+                name: "make-server-executable",
+                writeBundle() {
+                    chmodSync(resolve("out/server.mjs"), 0o755);
+                },
+            },
         ],
         build: {
             outDir: "out",
-            target: "node20",
+            target: "node24",
             minify: false,
             // Inline source maps work in debuggers without fetching the map via a separate file, which some consumers
             // cannot resolve. Production builds omit source maps entirely.
             sourcemap: mode === "debug" ? "inline" : false,
             lib: {
                 entry: {
-                    index: "src/index.ts",
                     server: "src/server.ts",
                 },
                 formats: ["es"],
@@ -40,10 +39,7 @@ export default defineConfig(({ mode }) => {
             },
             rollupOptions: {
                 external: (id) => {
-                    return nodeBuiltins.includes(id)
-                        || runtimeDependencies.some((dependency) => {
-                            return id === dependency || id.startsWith(`${dependency}/`);
-                        });
+                    return nodeBuiltins.includes(id);
                 },
                 output: {
                     chunkFileNames: "chunks/[name]-[hash].mjs",
