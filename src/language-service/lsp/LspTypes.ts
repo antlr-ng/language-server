@@ -11,6 +11,21 @@ import type {
 
 export type LspId = number | string;
 
+export enum LspMessageType {
+    Error = 1,
+    Warning = 2,
+    Info = 3,
+    Log = 4,
+    Debug = 5,
+}
+
+export type LspTraceValue = "off" | "messages" | "verbose";
+
+export interface LspLogMessageParams {
+    type: LspMessageType;
+    message: string;
+}
+
 export enum LspTextDocumentSyncKind {
     None = 0,
     Full = 1,

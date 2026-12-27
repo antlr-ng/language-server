@@ -274,7 +274,7 @@ export class GrammarLanguageService implements IAntlrLanguageService {
 
     public getDiagnostics(uri: string, token?: ICancellationToken): Promise<IDiagnostic[]> {
         this.throwIfCancelled(token);
-        const entry = this.diagnosticsEntryFor(uri);
+        const entry = this.diagnosticsEntryFor(uri, token);
         this.throwIfCancelled(token);
 
         return Promise.resolve(entry?.diagnostics ?? []);
@@ -282,7 +282,7 @@ export class GrammarLanguageService implements IAntlrLanguageService {
 
     public getGrammarInfo(uri: string, token?: ICancellationToken): Promise<IGrammarInfo> {
         this.throwIfCancelled(token);
-        const entry = this.modelEntryFor(uri);
+        const entry = this.modelEntryFor(uri, token);
         const model = this.modelFor(entry, uri);
         const info = this.buildGrammarInfo(uri, model);
         this.throwIfCancelled(token);
@@ -290,24 +290,33 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         return Promise.resolve(info);
     }
 
-    public getDependencies(uri: string): Promise<string[]> {
-        const entry = this.modelEntryFor(uri);
+    public getDependencies(uri: string, token?: ICancellationToken): Promise<string[]> {
+        this.throwIfCancelled(token);
+        const entry = this.modelEntryFor(uri, token);
         const model = this.modelFor(entry, uri);
         if (!model) {
             const backend = this.grammarBackend;
             const filePath = this.ensureLoaded(uri);
             if (!backend || !filePath) {
+                this.throwIfCancelled(token);
+
                 return Promise.resolve([]);
             }
 
-            return Promise.resolve(backend.getDependencies(filePath).map((dependency) => {
+            const dependencies = backend.getDependencies(filePath).map((dependency) => {
                 return this.uriFor(dependency);
-            }));
+            });
+            this.throwIfCancelled(token);
+
+            return Promise.resolve(dependencies);
         }
 
-        return Promise.resolve(model.dependencyFiles.map((dependency) => {
+        const dependencies = model.dependencyFiles.map((dependency) => {
             return this.uriFor(dependency);
-        }));
+        });
+        this.throwIfCancelled(token);
+
+        return Promise.resolve(dependencies);
     }
 
     public getAnalysisSnapshot(uri: string, token?: ICancellationToken): Promise<IAnalysisSnapshot> {
@@ -318,62 +327,89 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         return this.createAnalysisSnapshot(uri, token, true);
     }
 
-    public getDocumentSymbols(uri: string): Promise<ISymbolInfo[]> {
+    public getDocumentSymbols(uri: string, token?: ICancellationToken): Promise<ISymbolInfo[]> {
+        this.throwIfCancelled(token);
         const filePath = this.ensureLoaded(uri);
         if (!filePath) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve([]);
         }
 
-        return Promise.resolve(this.backend.listTopLevelSymbols(filePath, false).map((symbol) => {
+        const symbols = this.backend.listTopLevelSymbols(filePath, false).map((symbol) => {
             return this.mapSymbol(symbol);
-        }));
+        });
+        this.throwIfCancelled(token);
+
+        return Promise.resolve(symbols);
     }
 
-    public getSymbolInfo(uri: string, symbolName: string): Promise<ISymbolInfo | undefined> {
+    public getSymbolInfo(uri: string, symbolName: string,
+        token?: ICancellationToken): Promise<ISymbolInfo | undefined> {
+        this.throwIfCancelled(token);
         const filePath = this.ensureLoaded(uri);
         if (!filePath) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve(undefined);
         }
 
         const info = this.backend.infoForSymbol(filePath, symbolName);
+        this.throwIfCancelled(token);
 
         return Promise.resolve(info ? this.mapSymbol(info) : undefined);
     }
 
-    public getSymbolAtPosition(uri: string, position: IPosition): Promise<ISymbolInfo | undefined> {
+    public getSymbolAtPosition(uri: string, position: IPosition,
+        token?: ICancellationToken): Promise<ISymbolInfo | undefined> {
+        this.throwIfCancelled(token);
         const filePath = this.ensureLoaded(uri);
         if (!filePath) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve(undefined);
         }
 
         const info = this.backend.symbolInfoAtPosition(filePath, position.character, position.line + 1, true);
+        this.throwIfCancelled(token);
 
         return Promise.resolve(info ? this.mapSymbol(info) : undefined);
     }
 
-    public getEnclosingSymbol(uri: string, position: IPosition,
-        ruleScope: boolean): Promise<ISymbolInfo | undefined> {
+    public getEnclosingSymbol(uri: string, position: IPosition, ruleScope: boolean,
+        token?: ICancellationToken): Promise<ISymbolInfo | undefined> {
+        this.throwIfCancelled(token);
         const filePath = this.ensureLoaded(uri);
         if (!filePath) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve(undefined);
         }
 
         const info = this.backend.enclosingSymbolAtPosition(filePath, position.character, position.line + 1,
             ruleScope);
+        this.throwIfCancelled(token);
 
         return Promise.resolve(info ? this.mapSymbol(info) : undefined);
     }
 
-    public getDefinition(uri: string, position: IPosition): Promise<ILocation | undefined> {
+    public getDefinition(uri: string, position: IPosition,
+        token?: ICancellationToken): Promise<ILocation | undefined> {
+        this.throwIfCancelled(token);
         const filePath = this.ensureLoaded(uri);
         if (!filePath) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve(undefined);
         }
 
         const info = this.backend.symbolInfoAtPosition(filePath, position.character, position.line + 1, true);
         if (!info?.definition) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve(undefined);
         }
+        this.throwIfCancelled(token);
 
         return Promise.resolve({
             uri: this.uriFor(info.source),
@@ -381,20 +417,26 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         });
     }
 
-    public getReferences(uri: string, position: IPosition): Promise<ILocation[]> {
+    public getReferences(uri: string, position: IPosition, token?: ICancellationToken): Promise<ILocation[]> {
+        this.throwIfCancelled(token);
         const filePath = this.ensureLoaded(uri);
         if (!filePath) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve([]);
         }
 
         const info = this.backend.symbolInfoAtPosition(filePath, position.character, position.line + 1, false);
         if (!info) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve([]);
         }
 
         const occurrences = this.backend.getSymbolOccurrences(filePath, info.name);
         const result: ILocation[] = [];
         for (const occurrence of occurrences) {
+            this.throwIfCancelled(token);
             if (!occurrence.definition) {
                 continue;
             }
@@ -408,38 +450,57 @@ export class GrammarLanguageService implements IAntlrLanguageService {
                 },
             });
         }
+        this.throwIfCancelled(token);
 
         return Promise.resolve(result);
     }
 
-    public getSymbolOccurrences(uri: string, symbolName: string): Promise<ISymbolInfo[]> {
+    public getSymbolOccurrences(uri: string, symbolName: string,
+        token?: ICancellationToken): Promise<ISymbolInfo[]> {
+        this.throwIfCancelled(token);
         const filePath = this.ensureLoaded(uri);
         if (!filePath) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve([]);
         }
 
-        return Promise.resolve(this.backend.getSymbolOccurrences(filePath, symbolName).map((symbol) => {
+        const occurrences = this.backend.getSymbolOccurrences(filePath, symbolName).map((symbol) => {
             return this.mapSymbol(symbol);
-        }));
+        });
+        this.throwIfCancelled(token);
+
+        return Promise.resolve(occurrences);
     }
 
-    public getReferenceCount(uri: string, symbolName: string): Promise<number> {
+    public getReferenceCount(uri: string, symbolName: string, token?: ICancellationToken): Promise<number> {
+        this.throwIfCancelled(token);
         const filePath = this.ensureLoaded(uri);
         if (!filePath) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve(0);
         }
 
-        return Promise.resolve(this.backend.countReferences(filePath, symbolName));
+        const count = this.backend.countReferences(filePath, symbolName);
+        this.throwIfCancelled(token);
+
+        return Promise.resolve(count);
     }
 
-    public getCompletion(uri: string, position: IPosition): Promise<ICompletionItem[]> {
+    public getCompletion(uri: string, position: IPosition, token?: ICancellationToken): Promise<ICompletionItem[]> {
+        this.throwIfCancelled(token);
         const filePath = this.ensureLoaded(uri);
         if (!filePath) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve([]);
         }
 
         return this.backend.getCodeCompletionCandidates(filePath, position.character, position.line + 1)
             .then((candidates) => {
+                this.throwIfCancelled(token);
+
                 return candidates.map((candidate) => {
                     const item: ICompletionItem = {
                         label: candidate.name,
@@ -454,20 +515,27 @@ export class GrammarLanguageService implements IAntlrLanguageService {
             });
     }
 
-    public getRenameEdits(uri: string, position: IPosition, newName: string): Promise<IWorkspaceEdit | undefined> {
+    public getRenameEdits(uri: string, position: IPosition, newName: string,
+        token?: ICancellationToken): Promise<IWorkspaceEdit | undefined> {
+        this.throwIfCancelled(token);
         const filePath = this.ensureLoaded(uri);
         if (!filePath) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve(undefined);
         }
 
         const info = this.backend.symbolInfoAtPosition(filePath, position.character, position.line + 1, false);
         if (!info) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve(undefined);
         }
 
         const changes: Record<string, ITextEdit[]> = {};
         const occurrences = this.backend.getSymbolOccurrences(filePath, info.name);
         for (const occurrence of occurrences) {
+            this.throwIfCancelled(token);
             if (!occurrence.definition) {
                 continue;
             }
@@ -483,44 +551,62 @@ export class GrammarLanguageService implements IAntlrLanguageService {
                 newText: newName,
             });
         }
+        this.throwIfCancelled(token);
 
         return Promise.resolve({ changes });
     }
 
-    public getCodeActions(uri: string, range: IRange, context?: ICodeActionContext): Promise<ICodeAction[]> {
+    public getCodeActions(uri: string, range: IRange, context?: ICodeActionContext,
+        token?: ICancellationToken): Promise<ICodeAction[]> {
+        this.throwIfCancelled(token);
         const text = this.documentText(uri);
         if (text === undefined) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve([]);
         }
 
         const options: IRefactoringOptions = {};
-        if (this.hasExternalDependents(uri)) {
+        if (this.hasExternalDependents(uri, token)) {
             options.keepRule = true;
         }
 
-        return Promise.resolve(GrammarRefactorer.getCodeActions(uri, text, range, context, options));
+        const actions = GrammarRefactorer.getCodeActions(uri, text, range, context, options);
+        this.throwIfCancelled(token);
+
+        return Promise.resolve(actions);
     }
 
-    public getRefactoringEdits(uri: string, request: IRefactoringRequest): Promise<IRefactoringResult> {
+    public getRefactoringEdits(uri: string, request: IRefactoringRequest,
+        token?: ICancellationToken): Promise<IRefactoringResult> {
+        this.throwIfCancelled(token);
         const text = this.documentText(uri);
         if (text === undefined) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve({ reason: "The grammar document is not available." });
         }
 
         const options: IRefactoringOptions = {
             fileLoader: this.createRefactoringFileLoader(),
         };
-        if (this.hasExternalDependents(uri)) {
+        if (this.hasExternalDependents(uri, token)) {
             options.keepRule = true;
         }
 
-        return Promise.resolve(GrammarRefactorer.applyRequest(uri, text, request, options));
+        const result = GrammarRefactorer.applyRequest(uri, text, request, options);
+        this.throwIfCancelled(token);
+
+        return Promise.resolve(result);
     }
 
-    public convertLegacyGrammar(uri: string,
-        options?: IGrammarConversionOptions): Promise<IGrammarConversionResult> {
+    public convertLegacyGrammar(uri: string, options?: IGrammarConversionOptions,
+        token?: ICancellationToken): Promise<IGrammarConversionResult> {
+        this.throwIfCancelled(token);
         const text = this.documentText(uri);
         if (text === undefined) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve({
                 report: [],
                 reason: "The grammar document is not available.",
@@ -528,6 +614,7 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         }
 
         const conversion = LegacyAntlrConverter.convert(text, options);
+        this.throwIfCancelled(token);
         if (conversion.text === undefined || conversion.grammarType === undefined) {
             return Promise.resolve(conversion);
         }
@@ -539,10 +626,14 @@ export class GrammarLanguageService implements IAntlrLanguageService {
             grammarType: conversion.grammarType,
         };
         if (options?.split !== true) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve({ ...conversion, files: [combinedFile] });
         }
 
         if (conversion.grammarType !== GrammarType.Combined) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve({
                 ...conversion,
                 files: [combinedFile],
@@ -553,6 +644,7 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         const splitResult = GrammarRefactorer.applyRequest(uri, conversion.text, { kind: "splitGrammar" }, {
             fileLoader: this.createRefactoringFileLoader(),
         });
+        this.throwIfCancelled(token);
         if (splitResult.reason !== undefined || !splitResult.edit?.creates) {
             return Promise.resolve({
                 ...conversion,
@@ -574,6 +666,8 @@ export class GrammarLanguageService implements IAntlrLanguageService {
             };
         });
         if (files.length !== 2) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve({
                 ...conversion,
                 files: [combinedFile],
@@ -581,37 +675,58 @@ export class GrammarLanguageService implements IAntlrLanguageService {
             });
         }
 
+        this.throwIfCancelled(token);
+
         return Promise.resolve({ ...conversion, files });
     }
 
-    public getImprovements(uri: string): Promise<IImprovement[]> {
+    public getImprovements(uri: string, token?: ICancellationToken): Promise<IImprovement[]> {
+        this.throwIfCancelled(token);
         const text = this.documentText(uri);
         if (text === undefined) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve([]);
         }
 
-        return Promise.resolve(GrammarRefactorer.getImprovements(uri, text));
+        const improvements = GrammarRefactorer.getImprovements(uri, text);
+        this.throwIfCancelled(token);
+
+        return Promise.resolve(improvements);
     }
 
-    public getLeftRecursionPredicates(uri: string): Promise<ILeftRecursionPredicate[]> {
-        const entry = this.modelEntryFor(uri);
+    public getLeftRecursionPredicates(uri: string, token?: ICancellationToken): Promise<ILeftRecursionPredicate[]> {
+        this.throwIfCancelled(token);
+        const entry = this.modelEntryFor(uri, token);
         const model = this.modelFor(entry, uri);
+        this.throwIfCancelled(token);
 
         return Promise.resolve(model?.leftRecursionPredicates ?? []);
     }
 
-    public getPrecedenceTable(uri: string, position: IPosition): Promise<IPrecedenceTable | undefined> {
+    public getPrecedenceTable(uri: string, position: IPosition,
+        token?: ICancellationToken): Promise<IPrecedenceTable | undefined> {
+        this.throwIfCancelled(token);
         const text = this.documentText(uri);
         if (text === undefined) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve(undefined);
         }
 
-        return Promise.resolve(GrammarRefactorer.getPrecedenceTable(uri, text, position));
+        const table = GrammarRefactorer.getPrecedenceTable(uri, text, position);
+        this.throwIfCancelled(token);
+
+        return Promise.resolve(table);
     }
 
-    public formatDocument(uri: string, options: IFormattingOptions, range?: IRange): Promise<ITextEdit[]> {
+    public formatDocument(uri: string, options: IFormattingOptions, range?: IRange,
+        token?: ICancellationToken): Promise<ITextEdit[]> {
+        this.throwIfCancelled(token);
         const text = this.documentStore.get(uri)?.text ?? this.readFile(this.pathFor(uri));
         if (text === undefined) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve([]);
         }
 
@@ -619,8 +734,11 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         const formatter = new GrammarFormatter(text);
         const [newText, newStart, newStop] = formatter.formatGrammar(options, startOffset, stopOffset);
         if (newStart < 0 || newStop < 0) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve([]);
         }
+        this.throwIfCancelled(token);
 
         return Promise.resolve([{
             range: {
@@ -631,14 +749,18 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         }]);
     }
 
-    public getRuleAtPosition(uri: string, position: IPosition): Promise<IRuleAtPosition | undefined> {
-        const entry = this.modelEntryFor(uri);
+    public getRuleAtPosition(uri: string, position: IPosition,
+        token?: ICancellationToken): Promise<IRuleAtPosition | undefined> {
+        this.throwIfCancelled(token);
+        const entry = this.modelEntryFor(uri, token);
         const model = this.modelFor(entry, uri);
         const rule = model?.rules.find((candidate) => {
             return candidate.definition !== undefined
                 && GrammarLanguageService.positionInRange(position, candidate.definition.range);
         });
         if (!rule) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve(undefined);
         }
 
@@ -646,28 +768,36 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         if (rule.index !== undefined) {
             result.index = rule.index;
         }
+        this.throwIfCancelled(token);
 
         return Promise.resolve(result);
     }
 
-    public getRailroadDiagram(uri: string, rule: string,
-        options: IRailroadDiagramOptions): Promise<IRailroadDiagramResult> {
+    public getRailroadDiagram(uri: string, rule: string, options: IRailroadDiagramOptions,
+        token?: ICancellationToken): Promise<IRailroadDiagramResult> {
+        this.throwIfCancelled(token);
         const filePath = this.ensureLoaded(uri);
         if (!filePath) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve({ diagram: this.emptyDiagram(), wrapped: false });
         }
 
         const strip = new RegExp(options.stripNamePart ?? "");
         const wrapAfter = options.wrapAfter ?? 0;
         const [diagram, wrapped] = this.backend.getRRDScript(filePath, rule, strip, wrapAfter);
+        this.throwIfCancelled(token);
 
         return Promise.resolve({ diagram, wrapped });
     }
 
-    public getActions(uri: string, type?: CodeActionType): Promise<ISymbolInfo[]> {
-        const entry = this.modelEntryFor(uri);
+    public getActions(uri: string, type?: CodeActionType, token?: ICancellationToken): Promise<ISymbolInfo[]> {
+        this.throwIfCancelled(token);
+        const entry = this.modelEntryFor(uri, token);
         const model = this.modelFor(entry, uri);
         if (!model) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve([]);
         }
 
@@ -693,41 +823,52 @@ export class GrammarLanguageService implements IAntlrLanguageService {
 
             return info;
         });
+        this.throwIfCancelled(token);
 
         return Promise.resolve(result);
     }
 
-    public lexTestInput(uri: string, input: string, actionFile?: string): Promise<ILexTestResult> {
-        const entry = this.modelEntryFor(uri);
+    public lexTestInput(uri: string, input: string, actionFile?: string,
+        token?: ICancellationToken): Promise<ILexTestResult> {
+        this.throwIfCancelled(token);
+        const entry = this.modelEntryFor(uri, token);
         const model = this.modelFor(entry, uri);
         if (!model) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve({ tokenNames: [], error: `Grammar not available: ${uri}` });
         }
 
         const snapshots = this.interpreterSnapshots(model);
         const [tokenNames, error] = AnalysisInterpreter.lexTestInput(snapshots.lexer, input, actionFile);
+        this.throwIfCancelled(token);
 
         return Promise.resolve({ tokenNames, error });
     }
 
-    public parseTestInput(uri: string, input: string, startRule: string,
-        actionFile?: string): Promise<IParseTestResult> {
-        const entry = this.modelEntryFor(uri);
+    public parseTestInput(uri: string, input: string, startRule: string, actionFile?: string,
+        token?: ICancellationToken): Promise<IParseTestResult> {
+        this.throwIfCancelled(token);
+        const entry = this.modelEntryFor(uri, token);
         const model = this.modelFor(entry, uri);
         if (!model) {
+            this.throwIfCancelled(token);
+
             return Promise.resolve({ errors: [`Grammar not available: ${uri}`] });
         }
 
         const snapshots = this.interpreterSnapshots(model);
+        const errors = AnalysisInterpreter.parseTestInput(snapshots.lexer, snapshots.parser, input, startRule,
+            actionFile);
+        this.throwIfCancelled(token);
 
-        return Promise.resolve({
-            errors: AnalysisInterpreter.parseTestInput(snapshots.lexer, snapshots.parser, input, startRule,
-                actionFile),
-        });
+        return Promise.resolve({ errors });
     }
 
-    public generateSentences(uri: string, rule: string, options: ISentenceGenerationOptions): AsyncIterable<string> {
-        const entry = this.modelEntryFor(uri);
+    public generateSentences(uri: string, rule: string, options: ISentenceGenerationOptions,
+        token?: ICancellationToken): AsyncIterable<string> {
+        this.throwIfCancelled(token);
+        const entry = this.modelEntryFor(uri, token);
         const model = this.modelFor(entry, uri);
         if (!model) {
             throw new Error(`Grammar not available: ${uri}`);
@@ -735,6 +876,7 @@ export class GrammarLanguageService implements IAntlrLanguageService {
 
         const snapshots = this.interpreterSnapshots(model);
         const sentences = AnalysisInterpreter.generateSentences(snapshots.lexer, snapshots.parser, rule, options);
+        this.throwIfCancelled(token);
 
         return this.createSentenceIterable(sentences);
     }
@@ -749,8 +891,8 @@ export class GrammarLanguageService implements IAntlrLanguageService {
             const filePath = this.ensureLoaded(uri);
             if (filePath) {
                 const job = this.createAnalysisJob(uri, version, filePath);
-                this.diagnosticsScheduler.analyze(job);
-                entry = this.modelScheduler.analyze(job);
+                this.diagnosticsScheduler.analyze(job, token);
+                entry = this.modelScheduler.analyze(job, token);
             }
         } else {
             entry = this.modelEntryFor(uri);
@@ -810,7 +952,8 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         this.modelScheduler.schedule(job, this.modelDebounce);
     }
 
-    private diagnosticsEntryFor(uri: string): IAnalysisEntry<IGrammarDiagnosticsAnalysis> | undefined {
+    private diagnosticsEntryFor(uri: string,
+        token?: ICancellationToken): IAnalysisEntry<IGrammarDiagnosticsAnalysis> | undefined {
         if (this.disposed) {
             return undefined;
         }
@@ -828,10 +971,10 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         const version = this.documentStore.get(uri)?.version;
         const job = this.createAnalysisJob(uri, version, filePath);
 
-        return this.diagnosticsScheduler.analyze(job);
+        return this.diagnosticsScheduler.analyze(job, token);
     }
 
-    private modelEntryFor(uri: string): IAnalysisEntry<IGrammarAnalysis> | undefined {
+    private modelEntryFor(uri: string, token?: ICancellationToken): IAnalysisEntry<IGrammarAnalysis> | undefined {
         if (this.disposed) {
             return undefined;
         }
@@ -850,9 +993,9 @@ export class GrammarLanguageService implements IAntlrLanguageService {
 
         const version = this.documentStore.get(uri)?.version;
         const job = this.createAnalysisJob(uri, version, filePath);
-        this.diagnosticsScheduler.analyze(job);
+        this.diagnosticsScheduler.analyze(job, token);
 
-        return this.modelScheduler.analyze(job);
+        return this.modelScheduler.analyze(job, token);
     }
 
     private runDiagnosticsAnalysis(job: IAnalysisJob,
@@ -1320,13 +1463,13 @@ export class GrammarLanguageService implements IAntlrLanguageService {
         return undefined;
     }
 
-    private hasExternalDependents(uri: string): boolean {
+    private hasExternalDependents(uri: string, token?: ICancellationToken): boolean {
         const filePath = path.resolve(this.baseDir, this.pathFor(uri));
         let dependents = this.dependentAnalyses.get(filePath);
         if (!dependents) {
             const cached = this.modelScheduler.get(uri) ?? this.diagnosticsScheduler.get(uri);
             if (!cached) {
-                this.modelEntryFor(uri);
+                this.modelEntryFor(uri, token);
             }
             dependents = this.dependentAnalyses.get(filePath);
         }

@@ -118,6 +118,12 @@ const snapshot = {
     },
 };
 
+const defaultToken = new CancellationToken();
+
+const initialize = async (connection: ITestConnection): Promise<void> => {
+    await connection.request("initialize", {});
+};
+
 const createConnection = (): ITestConnection => {
     const requestHandlers = new Map<string, LspRequestHandler>();
     const notificationHandlers = new Map<string, LspNotificationHandler>();
@@ -141,7 +147,7 @@ const createConnection = (): ITestConnection => {
             }
 
             try {
-                return Promise.resolve(handler(params, token ?? new CancellationToken()));
+                return Promise.resolve(handler(params, token ?? defaultToken));
             } catch (error: unknown) {
                 return Promise.reject(error instanceof Error ? error : new Error(String(error)));
             }
@@ -362,7 +368,10 @@ describe("AntlrLanguageServer", () => {
     it("Initializes capabilities and maps document synchronization", async () => {
         const connection = createConnection();
         const { service } = createService();
-        const server = new AntlrLanguageServer(service, connection);
+        const exitCodes: number[] = [];
+        const server = new AntlrLanguageServer(service, connection, (code) => {
+            exitCodes.push(code);
+        });
         const rootUri = pathToFileURL(process.cwd()).toString();
 
         const initResult = await connection.request("initialize", {
@@ -397,27 +406,48 @@ describe("AntlrLanguageServer", () => {
                 workspaceDiagnostics: false,
             },
         });
+        expect(connection.notifications).toContainEqual({
+            method: "window/logMessage",
+            params: { type: 3, message: "antlr-ng language server initialized." },
+        });
 
-        await connection.request("initialize", { rootPath: "/workspace" });
-        expect(service.initialize).toHaveBeenLastCalledWith({
+        await expect(connection.request("initialize", {})).rejects.toMatchObject({ code: -32600 });
+
+        const createVariant = (): {
+            connection: ITestConnection;
+            service: ReturnType<typeof createService>["service"];
+        } => {
+            const variantConnection = createConnection();
+            const { service: variantService } = createService();
+            new AntlrLanguageServer(variantService, variantConnection);
+
+            return { connection: variantConnection, service: variantService };
+        };
+
+        const rootPathVariant = createVariant();
+        await rootPathVariant.connection.request("initialize", { rootPath: "/workspace" });
+        expect(rootPathVariant.service.initialize).toHaveBeenLastCalledWith({
             initializationOptions: { baseDir: "/workspace" },
         });
 
-        await connection.request("initialize", {
+        const customVariant = createVariant();
+        await customVariant.connection.request("initialize", {
             rootUri: "https://example.com/Test.g4",
             rootPath: "/fallback",
             initializationOptions: { baseDir: "/custom" },
         });
-        expect(service.initialize).toHaveBeenLastCalledWith({
+        expect(customVariant.service.initialize).toHaveBeenLastCalledWith({
             rootUri: "https://example.com/Test.g4",
             initializationOptions: { baseDir: "/custom" },
         });
 
-        await connection.request("initialize", {});
-        expect(service.initialize).toHaveBeenLastCalledWith({});
+        const emptyVariant = createVariant();
+        await emptyVariant.connection.request("initialize", {});
+        expect(emptyVariant.service.initialize).toHaveBeenLastCalledWith({});
 
-        await connection.request("initialize", { rootUri: "file://[invalid" });
-        expect(service.initialize).toHaveBeenLastCalledWith({ rootUri: "file://[invalid" });
+        const invalidUriVariant = createVariant();
+        await invalidUriVariant.connection.request("initialize", { rootUri: "file://[invalid" });
+        expect(invalidUriVariant.service.initialize).toHaveBeenLastCalledWith({ rootUri: "file://[invalid" });
 
         await connection.notify("textDocument/didOpen", {
             textDocument: {
@@ -469,8 +499,97 @@ describe("AntlrLanguageServer", () => {
         expect(await connection.request("shutdown")).toBeNull();
         await connection.notify("exit");
         expect(service.dispose).toHaveBeenCalledTimes(1);
+        expect(exitCodes).toEqual([0]);
         server.dispose();
         expect(service.dispose).toHaveBeenCalledTimes(1);
+    });
+
+    it("Enforces protocol lifecycle states and exit codes", async () => {
+        const connection = createConnection();
+        const { service } = createService();
+        const exitCodes: number[] = [];
+        const server = new AntlrLanguageServer(service, connection, (code) => {
+            exitCodes.push(code);
+        });
+
+        await expect(connection.request("textDocument/documentSymbol", {
+            textDocument: { uri },
+        })).rejects.toMatchObject({ code: -32002 });
+        await expect(connection.request("shutdown")).rejects.toMatchObject({ code: -32002 });
+        await connection.notify("textDocument/didOpen", {
+            textDocument: { uri, languageId: "antlr", version: 1, text: "grammar Test;" },
+        });
+        expect(service.didOpen).not.toHaveBeenCalled();
+
+        await initialize(connection);
+        expect(await connection.request("shutdown")).toBeNull();
+        expect(await connection.request("shutdown")).toBeNull();
+        await expect(connection.request("textDocument/documentSymbol", {
+            textDocument: { uri },
+        })).rejects.toMatchObject({ code: -32600 });
+        await expect(connection.request("initialize", {})).rejects.toMatchObject({ code: -32600 });
+        await connection.notify("textDocument/didOpen", {
+            textDocument: { uri, languageId: "antlr", version: 1, text: "grammar Test;" },
+        });
+        expect(service.didOpen).not.toHaveBeenCalled();
+        await connection.notify("exit");
+        expect(exitCodes).toEqual([0]);
+        server.dispose();
+
+        const exitConnection = createConnection();
+        const { service: exitService } = createService();
+        const exitCodesWithoutShutdown: number[] = [];
+        new AntlrLanguageServer(exitService, exitConnection, (code) => {
+            exitCodesWithoutShutdown.push(code);
+        });
+        await exitConnection.notify("exit");
+        expect(exitCodesWithoutShutdown).toEqual([1]);
+        expect(exitService.dispose).toHaveBeenCalledTimes(1);
+    });
+
+    it("Accepts setTrace, logs notification failures and publishes results after initialize only", async () => {
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {
+            // The test asserts the logged errors.
+        });
+        try {
+            const connection = createConnection();
+            const { service, diagnosticsEmitter } = createService();
+            new AntlrLanguageServer(service, connection);
+
+            diagnosticsEmitter.fire({ uri, diagnostics: [diagnostic] });
+            expect(connection.notifications).toEqual([]);
+
+            await connection.notify("$/setTrace", { value: "messages" });
+            await initialize(connection);
+            connection.notifications.length = 0;
+
+            await connection.notify("$/setTrace", { value: "messages" });
+            expect(connection.notifications).toContainEqual({
+                method: "window/logMessage",
+                params: { type: 4, message: "Trace level set to \"messages\"." },
+            });
+
+            connection.notifications.length = 0;
+            await connection.request("textDocument/documentSymbol", {
+                textDocument: { uri },
+            });
+            expect(connection.notifications).toContainEqual({
+                method: "window/logMessage",
+                params: { type: 5, message: "Received request \"textDocument/documentSymbol\"." },
+            });
+
+            await connection.notify("textDocument/didOpen", {});
+            expect(connection.notifications).toContainEqual({
+                method: "window/logMessage",
+                params: {
+                    type: 1,
+                    message: "Missing parameter \"textDocument\" for textDocument/didOpen.",
+                },
+            });
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("Missing parameter"));
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 
     it("Maps standard navigation, completion, rename and formatting requests", async () => {
@@ -478,11 +597,12 @@ describe("AntlrLanguageServer", () => {
         const { service } = createService();
         const server = new AntlrLanguageServer(service, connection);
         const position = { line: 2, character: 5 };
+        await initialize(connection);
 
         const documentSymbols = await connection.request("textDocument/documentSymbol", {
             textDocument: { uri },
         }) as LspDocumentSymbol[];
-        expect(service.getDocumentSymbols).toHaveBeenCalledWith(uri);
+        expect(service.getDocumentSymbols).toHaveBeenCalledWith(uri, defaultToken);
         expect(documentSymbols).toEqual([{
             name: "rule",
             detail: "A parser rule",
@@ -495,7 +615,7 @@ describe("AntlrLanguageServer", () => {
             textDocument: { uri },
             position,
         })).resolves.toEqual({ uri, range: definitionRange });
-        expect(service.getDefinition).toHaveBeenCalledWith(uri, position);
+        expect(service.getDefinition).toHaveBeenCalledWith(uri, position, defaultToken);
 
         vi.mocked(service.getDefinition).mockResolvedValueOnce(undefined);
         expect(await connection.request("textDocument/definition", {
@@ -509,13 +629,13 @@ describe("AntlrLanguageServer", () => {
             context: { includeDeclaration: true },
         }) as LspLocation[];
         expect(references).toEqual([{ uri, range: definitionRange }]);
-        expect(service.getReferences).toHaveBeenCalledWith(uri, position);
+        expect(service.getReferences).toHaveBeenCalledWith(uri, position, defaultToken);
 
         const completion = await connection.request("textDocument/completion", {
             textDocument: { uri },
             position,
         }) as LspCompletionItem[];
-        expect(service.getCompletion).toHaveBeenCalledWith(uri, position);
+        expect(service.getCompletion).toHaveBeenCalledWith(uri, position, defaultToken);
         expect(completion).toEqual([{
             label: "rule",
             kind: LspCompletionItemKind.Function,
@@ -526,7 +646,7 @@ describe("AntlrLanguageServer", () => {
             textDocument: { uri },
             position,
         });
-        expect(service.getSymbolAtPosition).toHaveBeenCalledWith(uri, position);
+        expect(service.getSymbolAtPosition).toHaveBeenCalledWith(uri, position, defaultToken);
         expect(hover).toEqual({
             contents: {
                 kind: "markdown",
@@ -542,7 +662,7 @@ describe("AntlrLanguageServer", () => {
         })).toMatchObject({
             contents: { kind: "markdown", value: "**rule**\n\nA parser rule" },
         });
-        expect(service.getEnclosingSymbol).toHaveBeenCalledWith(uri, position, true);
+        expect(service.getEnclosingSymbol).toHaveBeenCalledWith(uri, position, true, defaultToken);
 
         vi.mocked(service.getSymbolAtPosition).mockResolvedValueOnce({
             kind: SymbolKind.Unknown,
@@ -571,7 +691,7 @@ describe("AntlrLanguageServer", () => {
             position,
             newName: "renamed",
         }) as IWorkspaceEdit;
-        expect(service.getRenameEdits).toHaveBeenCalledWith(uri, position, "renamed");
+        expect(service.getRenameEdits).toHaveBeenCalledWith(uri, position, "renamed", defaultToken);
         expect(rename).toEqual({ changes: { [uri]: [{ range, newText: "renamed" }] } });
 
         vi.mocked(service.getRenameEdits).mockResolvedValueOnce(undefined);
@@ -598,7 +718,7 @@ describe("AntlrLanguageServer", () => {
             columnLimit: 80,
             tabWidth: 2,
             useTab: true,
-        });
+        }, undefined, defaultToken);
 
         const rangeFormatting = await connection.request("textDocument/rangeFormatting", {
             textDocument: { uri },
@@ -611,7 +731,7 @@ describe("AntlrLanguageServer", () => {
             insertSpaces: true,
             tabWidth: 4,
             useTab: false,
-        }, range);
+        }, range, defaultToken);
 
         await connection.request("textDocument/formatting", {
             textDocument: { uri },
@@ -627,7 +747,7 @@ describe("AntlrLanguageServer", () => {
             insertSpaces: true,
             tabWidth: 8,
             useTab: true,
-        });
+        }, undefined, defaultToken);
 
         server.dispose();
     });
@@ -636,6 +756,7 @@ describe("AntlrLanguageServer", () => {
         const connection = createConnection();
         const { service } = createService();
         const server = new AntlrLanguageServer(service, connection);
+        await initialize(connection);
         const token = new CancellationToken();
         const diagnostics: IDiagnostic[] = [
             { range, severity: DiagnosticSeverity.Error, message: "error", source: "antlr-ng" },
@@ -667,6 +788,7 @@ describe("AntlrLanguageServer", () => {
         const connection = createConnection();
         const { service } = createService();
         const server = new AntlrLanguageServer(service, connection);
+        await initialize(connection);
         const kinds = [
             SymbolKind.Unknown,
             SymbolKind.Terminal,
@@ -805,10 +927,12 @@ describe("AntlrLanguageServer", () => {
         server.dispose();
     });
 
-    it("Publishes diagnostics and analysis changes", () => {
+    it("Publishes diagnostics and analysis changes", async () => {
         const connection = createConnection();
         const { service, diagnosticsEmitter, analysisEmitter } = createService();
         const server = new AntlrLanguageServer(service, connection);
+        await initialize(connection);
+        connection.notifications.length = 0;
 
         diagnosticsEmitter.fire({ uri, version: 2, diagnostics: [diagnostic] });
         expect(connection.notifications).toEqual([{
@@ -851,44 +975,45 @@ describe("AntlrLanguageServer", () => {
         const server = new AntlrLanguageServer(service, connection);
         const position = { line: 2, character: 5 };
         const token = new CancellationToken();
+        await initialize(connection);
 
         expect(await connection.request("antlr/getGrammarInfo", { uri }, token)).toEqual(grammarInfo);
         expect(service.getGrammarInfo).toHaveBeenCalledWith(uri, token);
 
         expect(await connection.request("antlr/getDependencies", { uri })).toEqual(["file:///workspace/Lib.g4"]);
-        expect(service.getDependencies).toHaveBeenCalledWith(uri);
+        expect(service.getDependencies).toHaveBeenCalledWith(uri, defaultToken);
 
         expect(await connection.request("antlr/getAnalysisSnapshot", { uri }, token)).toEqual(snapshot);
         expect(service.getAnalysisSnapshot).toHaveBeenCalledWith(uri, token);
 
         expect(await connection.request("antlr/getSymbolInfo", { uri, symbolName: "rule" })).toEqual(symbolInfo);
-        expect(service.getSymbolInfo).toHaveBeenCalledWith(uri, "rule");
+        expect(service.getSymbolInfo).toHaveBeenCalledWith(uri, "rule", defaultToken);
 
         expect(await connection.request("antlr/getSymbolAtPosition", { uri, position })).toEqual(symbolInfo);
-        expect(service.getSymbolAtPosition).toHaveBeenCalledWith(uri, position);
+        expect(service.getSymbolAtPosition).toHaveBeenCalledWith(uri, position, defaultToken);
 
         expect(await connection.request("antlr/getEnclosingSymbol", {
             uri,
             position,
             ruleScope: true,
         })).toEqual(symbolInfo);
-        expect(service.getEnclosingSymbol).toHaveBeenCalledWith(uri, position, true);
+        expect(service.getEnclosingSymbol).toHaveBeenCalledWith(uri, position, true, defaultToken);
 
         expect(await connection.request("antlr/getSymbolOccurrences", {
             uri,
             symbolName: "rule",
         })).toEqual([symbolInfo]);
-        expect(service.getSymbolOccurrences).toHaveBeenCalledWith(uri, "rule");
+        expect(service.getSymbolOccurrences).toHaveBeenCalledWith(uri, "rule", defaultToken);
 
         expect(await connection.request("antlr/getReferenceCount", {
             uri,
             symbolName: "rule",
         })).toBe(3);
-        expect(service.getReferenceCount).toHaveBeenCalledWith(uri, "rule");
+        expect(service.getReferenceCount).toHaveBeenCalledWith(uri, "rule", defaultToken);
 
         expect(await connection.request("antlr/getRuleAtPosition", { uri, position }))
             .toEqual({ name: "rule", index: 0 });
-        expect(service.getRuleAtPosition).toHaveBeenCalledWith(uri, position);
+        expect(service.getRuleAtPosition).toHaveBeenCalledWith(uri, position, defaultToken);
 
         expect(await connection.request("antlr/getRailroadDiagram", {
             uri,
@@ -898,27 +1023,27 @@ describe("AntlrLanguageServer", () => {
         expect(service.getRailroadDiagram).toHaveBeenCalledWith(uri, "rule", {
             stripNamePart: "^r",
             wrapAfter: 40,
-        });
+        }, defaultToken);
 
         expect(await connection.request("antlr/getRailroadDiagram", { uri, rule: "rule" }))
             .toMatchObject({ wrapped: false });
-        expect(service.getRailroadDiagram).toHaveBeenLastCalledWith(uri, "rule", {});
+        expect(service.getRailroadDiagram).toHaveBeenLastCalledWith(uri, "rule", {}, defaultToken);
 
         expect(await connection.request("antlr/getRailroadDiagram", {
             uri,
             rule: "rule",
             options: { wrapAfter: 15 },
         })).toMatchObject({ wrapped: false });
-        expect(service.getRailroadDiagram).toHaveBeenLastCalledWith(uri, "rule", { wrapAfter: 15 });
+        expect(service.getRailroadDiagram).toHaveBeenLastCalledWith(uri, "rule", { wrapAfter: 15 }, defaultToken);
 
         expect(await connection.request("antlr/getActions", {
             uri,
             type: CodeActionType.LexerPredicate,
         })).toEqual([actionInfo]);
-        expect(service.getActions).toHaveBeenCalledWith(uri, CodeActionType.LexerPredicate);
+        expect(service.getActions).toHaveBeenCalledWith(uri, CodeActionType.LexerPredicate, defaultToken);
 
         expect(await connection.request("antlr/getActions", { uri })).toEqual([actionInfo]);
-        expect(service.getActions).toHaveBeenLastCalledWith(uri, undefined);
+        expect(service.getActions).toHaveBeenLastCalledWith(uri, undefined, defaultToken);
 
         server.dispose();
     });
@@ -927,17 +1052,18 @@ describe("AntlrLanguageServer", () => {
         const connection = createConnection();
         const { service } = createService();
         const server = new AntlrLanguageServer(service, connection);
+        await initialize(connection);
 
         expect(await connection.request("antlr/lexTestInput", {
             uri,
             input: "A",
             actionFile: "actions.js",
         })).toEqual({ tokenNames: ["A", "EOF"], error: "" });
-        expect(service.lexTestInput).toHaveBeenCalledWith(uri, "A", "actions.js");
+        expect(service.lexTestInput).toHaveBeenCalledWith(uri, "A", "actions.js", defaultToken);
 
         expect(await connection.request("antlr/lexTestInput", { uri, input: "A" }))
             .toEqual({ tokenNames: ["A", "EOF"], error: "" });
-        expect(service.lexTestInput).toHaveBeenLastCalledWith(uri, "A", undefined);
+        expect(service.lexTestInput).toHaveBeenLastCalledWith(uri, "A", undefined, defaultToken);
 
         expect(await connection.request("antlr/parseTestInput", {
             uri,
@@ -945,7 +1071,7 @@ describe("AntlrLanguageServer", () => {
             startRule: "rule",
             actionFile: "actions.js",
         })).toEqual({ errors: ["parse error"] });
-        expect(service.parseTestInput).toHaveBeenCalledWith(uri, "A", "rule", "actions.js");
+        expect(service.parseTestInput).toHaveBeenCalledWith(uri, "A", "rule", "actions.js", defaultToken);
 
         const sentenceOptions: ISentenceGenerationOptions = {
             count: 2,
@@ -967,80 +1093,100 @@ describe("AntlrLanguageServer", () => {
             rule: "rule",
             options: sentenceOptions,
         })).toEqual(["one", "two"]);
-        expect(service.generateSentences).toHaveBeenCalledWith(uri, "rule", sentenceOptions);
+        expect(service.generateSentences).toHaveBeenCalledWith(uri, "rule", sentenceOptions, defaultToken);
 
         expect(await connection.request("antlr/generateSentences", {
             uri,
             rule: "rule",
         })).toEqual(["one", "two"]);
-        expect(service.generateSentences).toHaveBeenLastCalledWith(uri, "rule", {});
+        expect(service.generateSentences).toHaveBeenLastCalledWith(uri, "rule", {}, defaultToken);
 
         expect(await connection.request("antlr/generateSentences", {
             uri,
             rule: "rule",
             options: { count: 1 },
         })).toEqual(["one", "two"]);
-        expect(service.generateSentences).toHaveBeenLastCalledWith(uri, "rule", { count: 1 });
+        expect(service.generateSentences).toHaveBeenLastCalledWith(uri, "rule", { count: 1 }, defaultToken);
 
         server.dispose();
     });
 
     it("Rejects invalid parameters with LSP errors", async () => {
-        const connection = createConnection();
-        const { service } = createService();
-        const server = new AntlrLanguageServer(service, connection);
+        const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {
+            // The test asserts the notifications and logged errors.
+        });
+        try {
+            const connection = createConnection();
+            const { service } = createService();
+            const server = new AntlrLanguageServer(service, connection);
 
-        await expect(connection.request("initialize", null)).rejects.toMatchObject({ code: -32602 });
-        await expect(connection.request("textDocument/rename", {
-            textDocument: { uri },
-            position: { line: 0, character: 0 },
-        })).rejects.toMatchObject({ code: -32602 });
-        await expect(connection.request("textDocument/definition", {
-            textDocument: { uri },
-            position: { line: "0", character: 0 },
-        })).rejects.toMatchObject({ code: -32602 });
-        await expect(connection.request("antlr/getActions", {
-            uri,
-            type: 99,
-        })).rejects.toMatchObject({ code: -32602 });
-        await expect(connection.request("antlr/getSymbolAtPosition", {
-            uri,
-            position: { line: "0", character: 0 },
-        })).rejects.toMatchObject({ code: -32602 });
-        await expect(connection.request("antlr/getSymbolOccurrences", {
-            uri,
-            symbolName: 42,
-        })).rejects.toMatchObject({ code: -32602 });
-        await expect(connection.request("antlr/getEnclosingSymbol", {
-            uri,
-            position: { line: 0, character: 0 },
-            ruleScope: "yes",
-        })).rejects.toMatchObject({ code: -32602 });
-        await expect(connection.request("antlr/getActions", {
-            uri,
-            type: "GlobalNamed",
-        })).rejects.toMatchObject({ code: -32602 });
-        await expect(connection.request("antlr/generateSentences", {
-            uri,
-            rule: "rule",
-            options: { ruleMappings: { A: 42 } },
-        })).rejects.toMatchObject({ code: -32602 });
-        await expect(connection.request("antlr/generateSentences", {
-            uri,
-            rule: "rule",
-            options: { ruleMappings: { A: [42] } },
-        })).rejects.toMatchObject({ code: -32602 });
-        expect(() => {
+            await expect(connection.request("initialize", null)).rejects.toMatchObject({ code: -32602 });
+            await initialize(connection);
+            await expect(connection.request("textDocument/rename", {
+                textDocument: { uri },
+                position: { line: 0, character: 0 },
+            })).rejects.toMatchObject({ code: -32602 });
+            await expect(connection.request("textDocument/definition", {
+                textDocument: { uri },
+                position: { line: "0", character: 0 },
+            })).rejects.toMatchObject({ code: -32602 });
+            await expect(connection.request("antlr/getActions", {
+                uri,
+                type: 99,
+            })).rejects.toMatchObject({ code: -32602 });
+            await expect(connection.request("antlr/getSymbolAtPosition", {
+                uri,
+                position: { line: "0", character: 0 },
+            })).rejects.toMatchObject({ code: -32602 });
+            await expect(connection.request("antlr/getSymbolOccurrences", {
+                uri,
+                symbolName: 42,
+            })).rejects.toMatchObject({ code: -32602 });
+            await expect(connection.request("antlr/getEnclosingSymbol", {
+                uri,
+                position: { line: 0, character: 0 },
+                ruleScope: "yes",
+            })).rejects.toMatchObject({ code: -32602 });
+            await expect(connection.request("antlr/getActions", {
+                uri,
+                type: "GlobalNamed",
+            })).rejects.toMatchObject({ code: -32602 });
+            await expect(connection.request("antlr/generateSentences", {
+                uri,
+                rule: "rule",
+                options: { ruleMappings: { A: 42 } },
+            })).rejects.toMatchObject({ code: -32602 });
+            await expect(connection.request("antlr/generateSentences", {
+                uri,
+                rule: "rule",
+                options: { ruleMappings: { A: [42] } },
+            })).rejects.toMatchObject({ code: -32602 });
+
             connection.notify("textDocument/didOpen", {});
-        }).toThrow(LspError);
-        expect(() => {
+            expect(connection.notifications).toContainEqual({
+                method: "window/logMessage",
+                params: {
+                    type: 1,
+                    message: "Missing parameter \"textDocument\" for textDocument/didOpen.",
+                },
+            });
             connection.notify("textDocument/didChange", {
                 textDocument: { uri, version: 1 },
                 contentChanges: {},
             });
-        }).toThrow(LspError);
+            expect(connection.notifications).toContainEqual({
+                method: "window/logMessage",
+                params: {
+                    type: 1,
+                    message: "Parameter for textDocument/didChange must be an array.",
+                },
+            });
+            expect(errorSpy).toHaveBeenCalledTimes(2);
 
-        server.dispose();
+            server.dispose();
+        } finally {
+            errorSpy.mockRestore();
+        }
     });
 
     it("Connects to streams and serves a real local language service", async () => {
@@ -1061,13 +1207,23 @@ describe("AntlrLanguageServer", () => {
             },
         }));
         await vi.waitFor(() => {
-            expect(messages).toHaveLength(1);
+            expect(messages.some((message) => {
+                return (message as LspResponseMessage).id === 1;
+            })).toBe(true);
         });
-        expect((messages[0] as LspResponseMessage).result).toMatchObject({
+        const initializeResponse = messages.find((message) => {
+            return (message as LspResponseMessage).id === 1;
+        }) as LspResponseMessage;
+        expect(initializeResponse.result).toMatchObject({
             capabilities: {
                 documentSymbolProvider: true,
                 completionProvider: { resolveProvider: false },
             },
+        });
+        expect(messages).toContainEqual({
+            jsonrpc: "2.0",
+            method: "window/logMessage",
+            params: { type: 3, message: "antlr-ng language server initialized." },
         });
 
         input.write(encodeFrame({
@@ -1112,13 +1268,14 @@ describe("AntlrLanguageServer", () => {
         const connection = createConnection();
         const { service } = createService();
         new AntlrLanguageServer(service, connection);
+        await initialize(connection);
 
         const actions = await connection.request("textDocument/codeAction", {
             textDocument: { uri },
             range,
             context: { diagnostics: [], only: ["refactor"] },
         });
-        expect(service.getCodeActions).toHaveBeenCalledWith(uri, range, { only: ["refactor"] });
+        expect(service.getCodeActions).toHaveBeenCalledWith(uri, range, { only: ["refactor"] }, defaultToken);
         expect(actions).toEqual([
             {
                 title: "Extract rule",
@@ -1146,7 +1303,7 @@ describe("AntlrLanguageServer", () => {
             range,
             context: { diagnostics: [] },
         });
-        expect(service.getCodeActions).toHaveBeenLastCalledWith(uri, range, {});
+        expect(service.getCodeActions).toHaveBeenLastCalledWith(uri, range, {}, defaultToken);
 
         const extractResult = await connection.request("antlr/getRefactoringEdits", {
             uri,
@@ -1157,7 +1314,7 @@ describe("AntlrLanguageServer", () => {
             range,
             name: "extracted",
             replaceIdentical: true,
-        });
+        }, defaultToken);
         expect(extractResult).toEqual({ edit: { changes: { [uri]: [{ range, newText: "extracted" }] } } });
 
         await connection.request("antlr/getRefactoringEdits", {
@@ -1169,7 +1326,7 @@ describe("AntlrLanguageServer", () => {
             position: range.start,
             allOccurrences: false,
             keepRule: true,
-        });
+        }, defaultToken);
 
         await connection.request("antlr/getRefactoringEdits", {
             uri,
@@ -1178,7 +1335,7 @@ describe("AntlrLanguageServer", () => {
         expect(service.getRefactoringEdits).toHaveBeenLastCalledWith(uri, {
             kind: "leftFactor",
             position: range.end,
-        });
+        }, defaultToken);
 
         await connection.request("antlr/getRefactoringEdits", {
             uri,
@@ -1187,7 +1344,7 @@ describe("AntlrLanguageServer", () => {
         expect(service.getRefactoringEdits).toHaveBeenLastCalledWith(uri, {
             kind: "toLeftRecursion",
             position: range.start,
-        });
+        }, defaultToken);
 
         await connection.request("antlr/getRefactoringEdits", {
             uri,
@@ -1196,7 +1353,7 @@ describe("AntlrLanguageServer", () => {
         expect(service.getRefactoringEdits).toHaveBeenLastCalledWith(uri, {
             kind: "toPrecedenceCascade",
             position: range.end,
-        });
+        }, defaultToken);
 
         await connection.request("antlr/getRefactoringEdits", {
             uri,
@@ -1205,7 +1362,7 @@ describe("AntlrLanguageServer", () => {
         expect(service.getRefactoringEdits).toHaveBeenLastCalledWith(uri, {
             kind: "rightRecursionToLoops",
             position: range.start,
-        });
+        }, defaultToken);
 
         const operators = [{ operator: "PLUS", arity: "infix", associativity: "left", level: 1 }];
         await connection.request("antlr/getRefactoringEdits", {
@@ -1224,7 +1381,7 @@ describe("AntlrLanguageServer", () => {
             primary: "INT",
             operators,
             position: range.start,
-        });
+        }, defaultToken);
 
         await connection.request("antlr/getRefactoringEdits", {
             uri,
@@ -1240,13 +1397,13 @@ describe("AntlrLanguageServer", () => {
             lexerName: "ExprLexer",
             parserName: "ExprParser",
             literalTokenNames: { "+": "PLUS" },
-        });
+        }, defaultToken);
 
         await connection.request("antlr/getRefactoringEdits", {
             uri,
             request: { kind: "splitGrammar" },
         });
-        expect(service.getRefactoringEdits).toHaveBeenLastCalledWith(uri, { kind: "splitGrammar" });
+        expect(service.getRefactoringEdits).toHaveBeenLastCalledWith(uri, { kind: "splitGrammar" }, defaultToken);
 
         await connection.request("antlr/getRefactoringEdits", {
             uri,
@@ -1262,13 +1419,13 @@ describe("AntlrLanguageServer", () => {
             parserUri: "file:///parser.g4",
             lexerUri: "file:///lexer.g4",
             name: "Expr",
-        });
+        }, defaultToken);
 
         await connection.request("antlr/getRefactoringEdits", {
             uri,
             request: { kind: "inlineImports" },
         });
-        expect(service.getRefactoringEdits).toHaveBeenLastCalledWith(uri, { kind: "inlineImports" });
+        expect(service.getRefactoringEdits).toHaveBeenLastCalledWith(uri, { kind: "inlineImports" }, defaultToken);
 
         await connection.request("antlr/getRefactoringEdits", {
             uri,
@@ -1284,7 +1441,7 @@ describe("AntlrLanguageServer", () => {
             rules: ["a", "b"],
             grammarName: "Common",
             grammarType: "parser",
-        });
+        }, defaultToken);
 
         await expect(connection.request("antlr/getRefactoringEdits", {
             uri,
@@ -1337,7 +1494,7 @@ describe("AntlrLanguageServer", () => {
             uri,
             options: { grammarName: "Renamed" },
         });
-        expect(service.convertLegacyGrammar).toHaveBeenCalledWith(uri, { grammarName: "Renamed" });
+        expect(service.convertLegacyGrammar).toHaveBeenCalledWith(uri, { grammarName: "Renamed" }, defaultToken);
         expect(conversion).toEqual({
             text: "grammar Test;\n",
             grammarType: GrammarType.Combined,
@@ -1345,10 +1502,10 @@ describe("AntlrLanguageServer", () => {
         });
 
         await connection.request("antlr/convertLegacyGrammar", { uri });
-        expect(service.convertLegacyGrammar).toHaveBeenLastCalledWith(uri, {});
+        expect(service.convertLegacyGrammar).toHaveBeenLastCalledWith(uri, {}, defaultToken);
 
         const improvements = await connection.request("antlr/getImprovements", { uri });
-        expect(service.getImprovements).toHaveBeenCalledWith(uri);
+        expect(service.getImprovements).toHaveBeenCalledWith(uri, defaultToken);
         expect(improvements).toEqual([{
             id: "leftFactor:rule@1.0",
             range,
@@ -1358,11 +1515,11 @@ describe("AntlrLanguageServer", () => {
         }]);
 
         const leftRecursionPredicates = await connection.request("antlr/getLeftRecursionPredicates", { uri });
-        expect(service.getLeftRecursionPredicates).toHaveBeenCalledWith(uri);
+        expect(service.getLeftRecursionPredicates).toHaveBeenCalledWith(uri, defaultToken);
         expect(leftRecursionPredicates).toEqual([{ range, predicate: "precpred(_ctx, 3)" }]);
 
         const table = await connection.request("antlr/getPrecedenceTable", { uri, position: range.start });
-        expect(service.getPrecedenceTable).toHaveBeenCalledWith(uri, range.start);
+        expect(service.getPrecedenceTable).toHaveBeenCalledWith(uri, range.start, defaultToken);
         expect(table).toMatchObject({
             ruleName: "expr",
             primary: "INT",

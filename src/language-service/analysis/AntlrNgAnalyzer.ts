@@ -184,7 +184,12 @@ export class AntlrNgAnalyzer {
             return new Map();
         }
 
-        return GrammarModelBuilder.build(analysis.grammars, baseDir);
+        const models = GrammarModelBuilder.build(analysis.grammars, baseDir);
+        if (token?.isCancellationRequested) {
+            return new Map();
+        }
+
+        return models;
     }
 
     /**

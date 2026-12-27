@@ -89,9 +89,26 @@ describe("LanguageServerProcess", () => {
         child = processHandle;
         messages.length = 0;
         readFrames(processHandle.stdout, messages);
+        let stderr = "";
+        processHandle.stderr.on("data", (chunk: Buffer | string) => {
+            stderr += chunk.toString();
+        });
 
         const grammarFile = path.resolve("tests/backend/test-data/t.g4");
         const grammarUri = pathToFileURL(grammarFile).toString();
+
+        processHandle.stdin.write(encodeFrame({
+            jsonrpc: "2.0",
+            id: 10,
+            method: "textDocument/documentSymbol",
+            params: { textDocument: { uri: grammarUri } },
+        }));
+        const preInitializeResponse = await waitForResponse(10);
+        expect(preInitializeResponse.error).toEqual({
+            code: -32002,
+            message: "Server not initialized.",
+        });
+        expect(stderr).toContain("listening on stdio");
 
         processHandle.stdin.write(encodeFrame({
             jsonrpc: "2.0",
@@ -160,5 +177,25 @@ describe("LanguageServerProcess", () => {
         }));
 
         expect(await exited).toBe(0);
+    });
+
+    it("Exits with code 1 when the client exits without shutdown", async () => {
+        const processHandle = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
+            cwd: process.cwd(),
+            stdio: "pipe",
+        });
+        child = processHandle;
+        const exited = new Promise<number | null>((resolve) => {
+            processHandle.once("exit", (code) => {
+                resolve(code);
+            });
+        });
+
+        processHandle.stdin.write(encodeFrame({
+            jsonrpc: "2.0",
+            method: "exit",
+        }));
+
+        expect(await exited).toBe(1);
     });
 });

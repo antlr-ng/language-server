@@ -16,6 +16,7 @@ import {
     CodeActionType, DiagnosticSeverity, GrammarType, IAnalysisChangedEvent, IDiagnosticsChangedEvent, SymbolKind,
 } from "../../src/language-service/api/index.js";
 import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
+import { CancellationToken } from "../../src/language-service/workspace/CancellationToken.js";
 
 describe("GrammarLanguageService", () => {
     const tGrammar = "tests/backend/test-data/t.g4";
@@ -630,5 +631,105 @@ describe("GrammarLanguageService", () => {
             .toEqual({ name: "expression", index: 1 });
         expect(await service.getRuleAtPosition(uri, { line: 9, character: 3 }))
             .toMatchObject({ name: "LETTER" });
+    });
+
+    it("Rejects canceled requests", async () => {
+        const uri = toUri(tGrammar);
+        const position = { line: 0, character: 0 };
+        const range = { start: position, end: position };
+        const token = new CancellationToken();
+        token.cancel();
+
+        const calls: Array<[string, () => unknown]> = [
+            ["getDiagnostics", () => {
+                return service.getDiagnostics(uri, token);
+            }],
+            ["getGrammarInfo", () => {
+                return service.getGrammarInfo(uri, token);
+            }],
+            ["getDependencies", () => {
+                return service.getDependencies(uri, token);
+            }],
+            ["getAnalysisSnapshot", () => {
+                return service.getAnalysisSnapshot(uri, token);
+            }],
+            ["getFreshAnalysisSnapshot", () => {
+                return service.getFreshAnalysisSnapshot(uri, token);
+            }],
+            ["getDocumentSymbols", () => {
+                return service.getDocumentSymbols(uri, token);
+            }],
+            ["getSymbolInfo", () => {
+                return service.getSymbolInfo(uri, "x", token);
+            }],
+            ["getSymbolAtPosition", () => {
+                return service.getSymbolAtPosition(uri, position, token);
+            }],
+            ["getEnclosingSymbol", () => {
+                return service.getEnclosingSymbol(uri, position, true, token);
+            }],
+            ["getDefinition", () => {
+                return service.getDefinition(uri, position, token);
+            }],
+            ["getReferences", () => {
+                return service.getReferences(uri, position, token);
+            }],
+            ["getSymbolOccurrences", () => {
+                return service.getSymbolOccurrences(uri, "x", token);
+            }],
+            ["getReferenceCount", () => {
+                return service.getReferenceCount(uri, "x", token);
+            }],
+            ["getCompletion", () => {
+                return service.getCompletion(uri, position, token);
+            }],
+            ["getRenameEdits", () => {
+                return service.getRenameEdits(uri, position, "y", token);
+            }],
+            ["getCodeActions", () => {
+                return service.getCodeActions(uri, range, undefined, token);
+            }],
+            ["getRefactoringEdits", () => {
+                return service.getRefactoringEdits(uri, { kind: "inlineImports" }, token);
+            }],
+            ["convertLegacyGrammar", () => {
+                return service.convertLegacyGrammar(uri, undefined, token);
+            }],
+            ["getImprovements", () => {
+                return service.getImprovements(uri, token);
+            }],
+            ["getLeftRecursionPredicates", () => {
+                return service.getLeftRecursionPredicates(uri, token);
+            }],
+            ["getPrecedenceTable", () => {
+                return service.getPrecedenceTable(uri, position, token);
+            }],
+            ["formatDocument", () => {
+                return service.formatDocument(uri, {}, undefined, token);
+            }],
+            ["getRuleAtPosition", () => {
+                return service.getRuleAtPosition(uri, position, token);
+            }],
+            ["getRailroadDiagram", () => {
+                return service.getRailroadDiagram(uri, "x", {}, token);
+            }],
+            ["getActions", () => {
+                return service.getActions(uri, undefined, token);
+            }],
+            ["lexTestInput", () => {
+                return service.lexTestInput(uri, "x", undefined, token);
+            }],
+            ["parseTestInput", () => {
+                return service.parseTestInput(uri, "x", "start", undefined, token);
+            }],
+            ["generateSentences", () => {
+                return service.generateSentences(uri, "x", {}, token);
+            }],
+        ];
+        for (const [name, call] of calls) {
+            await expect(async () => {
+                await call();
+            }, name).rejects.toThrow("Request cancelled");
+        }
     });
 });

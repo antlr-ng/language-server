@@ -210,9 +210,81 @@ describe("LspConnection", () => {
         input.write(encodeMessage({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id: { invalid: true } } }));
 
         await waitForMessages(messages, 1);
-        expect(messages[0]).toEqual({ jsonrpc: "2.0", id: 10, result: "cancelled" });
+        expect(messages[0]).toEqual({
+            jsonrpc: "2.0",
+            id: 10,
+            error: {
+                code: -32800,
+                message: "Request cancelled",
+            },
+        });
 
         connection.dispose();
+    });
+
+    it("Maps rejected requests after cancellation to RequestCancelled", async () => {
+        const input = new PassThrough();
+        const output = new PassThrough();
+        const messages = readMessages(output);
+        const connection = new LspConnection(input, output);
+
+        connection.onRequest("test/reject", (_params, token) => {
+            return new Promise<void>((_resolve, reject) => {
+                token.onCancellationRequested(() => {
+                    reject(new Error("aborted"));
+                });
+            });
+        });
+        connection.listen();
+
+        input.write(encodeMessage({ jsonrpc: "2.0", id: 11, method: "test/reject" }));
+        await new Promise<void>((resolve) => {
+            setTimeout(resolve, 0);
+        });
+        input.write(encodeMessage({ jsonrpc: "2.0", method: "$/cancelRequest", params: { id: 11 } }));
+
+        await waitForMessages(messages, 1);
+        expect(messages[0]).toEqual({
+            jsonrpc: "2.0",
+            id: 11,
+            error: {
+                code: -32800,
+                message: "Request cancelled",
+            },
+        });
+
+        connection.dispose();
+    });
+
+    it("Reports missing length headers, rejects oversized frames and handles output errors", async () => {
+        const input = new PassThrough();
+        const output = new PassThrough();
+        const connection = new LspConnection(input, output);
+        connection.onRequest("test/ping", () => {
+            return "pong";
+        });
+        connection.listen();
+
+        input.write(Buffer.from("Content-Type: application/json\r\n\r\n"));
+        await vi.waitFor(() => {
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("Content-Length"));
+        });
+
+        const written = vi.spyOn(output, "write");
+        input.write(Buffer.from(`Content-Length: ${LspConnection.maxMessageLength + 1}\r\n\r\n`));
+        await vi.waitFor(() => {
+            expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("maximum allowed size"));
+        });
+        expect(input.listenerCount("data")).toBe(0);
+        expect(written).not.toHaveBeenCalled();
+
+        const errorInput = new PassThrough();
+        const errorOutput = new PassThrough();
+        const errorConnection = new LspConnection(errorInput, errorOutput);
+        errorConnection.listen();
+        errorOutput.emit("error", new Error("output failure"));
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("output failure"));
+        expect(errorInput.listenerCount("data")).toBe(0);
     });
 
     it("Logs notification failures and recovers from malformed input", async () => {

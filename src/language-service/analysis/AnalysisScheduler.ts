@@ -92,16 +92,20 @@ export class AnalysisScheduler<T> {
      * Runs an analysis immediately, cancelling a pending job for the same document.
      *
      * @param job The job to run.
+     * @param externalToken An optional token that cancels this run when the caller is cancelled.
      *
      * @returns The analysis entry, or undefined if the scheduler is disposed or the run was cancelled.
      */
-    public analyze(job: IAnalysisJob): IAnalysisEntry<T> | undefined {
+    public analyze(job: IAnalysisJob, externalToken?: ICancellationToken): IAnalysisEntry<T> | undefined {
+        if (externalToken?.isCancellationRequested) {
+            return undefined;
+        }
         this.cancel(job.uri);
         if (this.disposed) {
             return undefined;
         }
 
-        return this.run(job);
+        return this.run(job, externalToken);
     }
 
     /**
@@ -163,9 +167,20 @@ export class AnalysisScheduler<T> {
         this.clear();
     }
 
-    private run(job: IAnalysisJob): IAnalysisEntry<T> | undefined {
+    private run(job: IAnalysisJob, externalToken?: ICancellationToken): IAnalysisEntry<T> | undefined {
         const token = new CancellationToken();
         this.tokens.set(job.uri, token);
+
+        let subscription: { dispose(): void; } | undefined;
+        if (externalToken) {
+            if (externalToken.isCancellationRequested) {
+                token.cancel();
+            } else {
+                subscription = externalToken.onCancellationRequested(() => {
+                    token.cancel();
+                });
+            }
+        }
 
         let outcome: IAnalysisOutcome<T> | undefined;
         let diagnosticsByFile: Map<string, IDiagnostic[]>;
@@ -186,6 +201,8 @@ export class AnalysisScheduler<T> {
                     source: "antlr-ng",
                 }],
             ]]);
+        } finally {
+            subscription?.dispose();
         }
 
         if (token.isCancellationRequested || this.tokens.get(job.uri) !== token) {

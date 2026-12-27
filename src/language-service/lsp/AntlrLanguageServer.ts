@@ -23,11 +23,14 @@ import {
 import { LspConnection } from "./LspConnection.js";
 import { LspError } from "./LspError.js";
 import {
-    LspCompletionItemKind, LspSymbolKind, LspTextDocumentSyncKind, type ILspMessageConnection, type LspCodeAction,
-    type LspCompletionItem, type LspDiagnostic, type LspDocumentDiagnosticReport, type LspDocumentSymbol, type LspHover,
-    type LspInitializeResult, type LspLocation, type LspPublishDiagnosticsParams,
-    type LspTextEdit, type LspWorkspaceEdit,
+    LspCompletionItemKind, LspMessageType, LspSymbolKind, LspTextDocumentSyncKind, type ILspMessageConnection,
+    type LspCodeAction, type LspCompletionItem, type LspDiagnostic, type LspDocumentDiagnosticReport,
+    type LspDocumentSymbol, type LspHover, type LspInitializeResult, type LspLocation, type LspLogMessageParams,
+    type LspNotificationHandler, type LspPublishDiagnosticsParams, type LspRequestHandler, type LspTextEdit,
+    type LspTraceValue, type LspWorkspaceEdit,
 } from "./LspTypes.js";
+
+type ServerState = "uninitialized" | "initialized" | "shutdown";
 
 /**
  * Mapping between LSP requests/notifications and the transport-neutral language service API.
@@ -39,9 +42,11 @@ import {
 export class AntlrLanguageServer {
     private readonly disposables: Array<{ dispose(): void; }> = [];
     private disposed = false;
+    private state: ServerState = "uninitialized";
+    private traceLevel: LspTraceValue = "off";
 
     public constructor(private readonly service: IAntlrLanguageService,
-        private readonly connection: ILspMessageConnection, private readonly onExit?: () => void) {
+        private readonly connection: ILspMessageConnection, private readonly onExit?: (code: number) => void) {
         this.registerStandardHandlers();
         this.registerCustomHandlers();
 
@@ -49,7 +54,7 @@ export class AntlrLanguageServer {
             this.publishDiagnostics(event);
         }));
         this.disposables.push(service.onDidChangeAnalysis((event) => {
-            this.connection.sendNotification("antlr/analysisChanged", event);
+            this.sendNotification("antlr/analysisChanged", event);
         }));
     }
 
@@ -59,14 +64,23 @@ export class AntlrLanguageServer {
      * @param service The language service instance backing the server.
      * @param input The readable stream carrying LSP messages.
      * @param output The writable stream for LSP responses and notifications.
-     * @param onExit Optional callback invoked after the server was disposed by an `exit` notification.
+     * @param onExit Optional callback invoked with the LSP exit code after the server was disposed by an `exit`
+     *               notification.
      *
      * @returns The initialized adapter; its connection starts listening immediately.
      */
     public static connect(service: IAntlrLanguageService, input: Readable, output: Writable,
-        onExit?: () => void): AntlrLanguageServer {
-        const connection = new LspConnection(input, output);
+        onExit?: (code: number) => void): AntlrLanguageServer {
+        let report: (error: unknown) => void = (error: unknown) => {
+            console.error(error);
+        };
+        const connection = new LspConnection(input, output, (error: unknown) => {
+            report(error);
+        });
         const server = new AntlrLanguageServer(service, connection, onExit);
+        report = (error: unknown) => {
+            server.reportError(error);
+        };
         connection.listen();
 
         return server;
@@ -842,125 +856,228 @@ export class AntlrLanguageServer {
             return this.initialize(params);
         });
         this.connection.onRequest("shutdown", () => {
-            return null;
+            return this.shutdown();
         });
         this.connection.onNotification("exit", () => {
-            this.dispose();
-            this.onExit?.();
+            this.exit();
         });
-        this.connection.onNotification("workspace/didChangeConfiguration", (params) => {
-            this.didChangeConfiguration(params);
+        this.connection.onNotification("$/setTrace", (params) => {
+            this.setTrace(params);
         });
 
-        this.connection.onNotification("textDocument/didOpen", (params) => {
+        this.registerNotification("workspace/didChangeConfiguration", (params) => {
+            this.didChangeConfiguration(params);
+        });
+        this.registerNotification("textDocument/didOpen", (params) => {
             this.didOpen(params);
         });
-        this.connection.onNotification("textDocument/didChange", (params) => {
+        this.registerNotification("textDocument/didChange", (params) => {
             this.didChange(params);
         });
-        this.connection.onNotification("textDocument/didClose", (params) => {
+        this.registerNotification("textDocument/didClose", (params) => {
             this.didClose(params);
         });
 
-        this.connection.onRequest("textDocument/documentSymbol", (params) => {
-            return this.documentSymbols(params);
+        this.registerRequest("textDocument/documentSymbol", (params, token) => {
+            return this.documentSymbols(params, token);
         });
-        this.connection.onRequest("textDocument/definition", (params) => {
-            return this.definition(params);
+        this.registerRequest("textDocument/definition", (params, token) => {
+            return this.definition(params, token);
         });
-        this.connection.onRequest("textDocument/references", (params) => {
-            return this.references(params);
+        this.registerRequest("textDocument/references", (params, token) => {
+            return this.references(params, token);
         });
-        this.connection.onRequest("textDocument/completion", (params) => {
-            return this.completion(params);
+        this.registerRequest("textDocument/completion", (params, token) => {
+            return this.completion(params, token);
         });
-        this.connection.onRequest("textDocument/hover", (params) => {
-            return this.hover(params);
+        this.registerRequest("textDocument/hover", (params, token) => {
+            return this.hover(params, token);
         });
-        this.connection.onRequest("textDocument/rename", (params) => {
-            return this.rename(params);
+        this.registerRequest("textDocument/rename", (params, token) => {
+            return this.rename(params, token);
         });
-        this.connection.onRequest("textDocument/codeAction", (params) => {
-            return this.codeActions(params);
+        this.registerRequest("textDocument/codeAction", (params, token) => {
+            return this.codeActions(params, token);
         });
-        this.connection.onRequest("textDocument/formatting", (params) => {
-            return this.formatDocument(params, false);
+        this.registerRequest("textDocument/formatting", (params, token) => {
+            return this.formatDocument(params, false, token);
         });
-        this.connection.onRequest("textDocument/rangeFormatting", (params) => {
-            return this.formatDocument(params, true);
+        this.registerRequest("textDocument/rangeFormatting", (params, token) => {
+            return this.formatDocument(params, true, token);
         });
-        this.connection.onRequest("textDocument/diagnostic", (params, token) => {
+        this.registerRequest("textDocument/diagnostic", (params, token) => {
             return this.diagnostics(params, token);
         });
     }
 
     private registerCustomHandlers(): void {
-        this.connection.onRequest("antlr/getGrammarInfo", (params, token) => {
-            const record = AntlrLanguageServer.record(params, "antlr/getGrammarInfo");
-            const uri = AntlrLanguageServer.uriField(record, "antlr/getGrammarInfo");
+        this.registerRequest("antlr/getGrammarInfo", (params, token) => {
+            const context = "antlr/getGrammarInfo";
+            const record = AntlrLanguageServer.record(params, context);
+            const uri = AntlrLanguageServer.uriField(record, context);
 
             return this.service.getGrammarInfo(uri, token);
         });
-        this.connection.onRequest("antlr/getDependencies", (params) => {
-            const record = AntlrLanguageServer.record(params, "antlr/getDependencies");
-            const uri = AntlrLanguageServer.uriField(record, "antlr/getDependencies");
+        this.registerRequest("antlr/getDependencies", (params, token) => {
+            const context = "antlr/getDependencies";
+            const record = AntlrLanguageServer.record(params, context);
+            const uri = AntlrLanguageServer.uriField(record, context);
 
-            return this.service.getDependencies(uri);
+            return this.service.getDependencies(uri, token);
         });
-        this.connection.onRequest("antlr/getAnalysisSnapshot", (params, token) => {
-            const record = AntlrLanguageServer.record(params, "antlr/getAnalysisSnapshot");
-            const uri = AntlrLanguageServer.uriField(record, "antlr/getAnalysisSnapshot");
+        this.registerRequest("antlr/getAnalysisSnapshot", (params, token) => {
+            const context = "antlr/getAnalysisSnapshot";
+            const record = AntlrLanguageServer.record(params, context);
+            const uri = AntlrLanguageServer.uriField(record, context);
 
             return this.service.getAnalysisSnapshot(uri, token);
         });
-        this.connection.onRequest("antlr/getSymbolInfo", (params) => {
-            return this.symbolInfo(params);
+        this.registerRequest("antlr/getSymbolInfo", (params, token) => {
+            return this.symbolInfo(params, token);
         });
-        this.connection.onRequest("antlr/getSymbolAtPosition", (params) => {
-            return this.symbolAtPosition(params);
+        this.registerRequest("antlr/getSymbolAtPosition", (params, token) => {
+            return this.symbolAtPosition(params, token);
         });
-        this.connection.onRequest("antlr/getEnclosingSymbol", (params) => {
-            return this.enclosingSymbol(params);
+        this.registerRequest("antlr/getEnclosingSymbol", (params, token) => {
+            return this.enclosingSymbol(params, token);
         });
-        this.connection.onRequest("antlr/getSymbolOccurrences", (params) => {
-            return this.symbolOccurrences(params);
+        this.registerRequest("antlr/getSymbolOccurrences", (params, token) => {
+            return this.symbolOccurrences(params, token);
         });
-        this.connection.onRequest("antlr/getReferenceCount", (params) => {
-            return this.referenceCount(params);
+        this.registerRequest("antlr/getReferenceCount", (params, token) => {
+            return this.referenceCount(params, token);
         });
-        this.connection.onRequest("antlr/getRuleAtPosition", (params) => {
-            return this.ruleAtPosition(params);
+        this.registerRequest("antlr/getRuleAtPosition", (params, token) => {
+            return this.ruleAtPosition(params, token);
         });
-        this.connection.onRequest("antlr/getRailroadDiagram", (params) => {
-            return this.railroadDiagram(params);
+        this.registerRequest("antlr/getRailroadDiagram", (params, token) => {
+            return this.railroadDiagram(params, token);
         });
-        this.connection.onRequest("antlr/getActions", (params) => {
-            return this.actions(params);
+        this.registerRequest("antlr/getActions", (params, token) => {
+            return this.actions(params, token);
         });
-        this.connection.onRequest("antlr/lexTestInput", (params) => {
-            return this.lexTestInput(params);
+        this.registerRequest("antlr/lexTestInput", (params, token) => {
+            return this.lexTestInput(params, token);
         });
-        this.connection.onRequest("antlr/parseTestInput", (params) => {
-            return this.parseTestInput(params);
+        this.registerRequest("antlr/parseTestInput", (params, token) => {
+            return this.parseTestInput(params, token);
         });
-        this.connection.onRequest("antlr/generateSentences", (params) => {
-            return this.generateSentences(params);
+        this.registerRequest("antlr/generateSentences", (params, token) => {
+            return this.generateSentences(params, token);
         });
-        this.connection.onRequest("antlr/getRefactoringEdits", (params) => {
-            return this.refactoringEdits(params);
+        this.registerRequest("antlr/getRefactoringEdits", (params, token) => {
+            return this.refactoringEdits(params, token);
         });
-        this.connection.onRequest("antlr/convertLegacyGrammar", (params) => {
-            return this.convertLegacyGrammar(params);
+        this.registerRequest("antlr/convertLegacyGrammar", (params, token) => {
+            return this.convertLegacyGrammar(params, token);
         });
-        this.connection.onRequest("antlr/getImprovements", (params) => {
-            return this.improvements(params);
+        this.registerRequest("antlr/getImprovements", (params, token) => {
+            return this.improvements(params, token);
         });
-        this.connection.onRequest("antlr/getLeftRecursionPredicates", (params) => {
-            return this.leftRecursionPredicates(params);
+        this.registerRequest("antlr/getLeftRecursionPredicates", (params, token) => {
+            return this.leftRecursionPredicates(params, token);
         });
-        this.connection.onRequest("antlr/getPrecedenceTable", (params) => {
-            return this.precedenceTable(params);
+        this.registerRequest("antlr/getPrecedenceTable", (params, token) => {
+            return this.precedenceTable(params, token);
         });
+    }
+
+    private registerRequest(method: string, handler: LspRequestHandler): void {
+        this.connection.onRequest(method, (params, token) => {
+            if (this.state === "uninitialized") {
+                throw new LspError(-32002, "Server not initialized.");
+            }
+            if (this.state === "shutdown") {
+                throw new LspError(-32600, "The server is shut down.");
+            }
+
+            this.traceMessage(`Received request "${method}".`);
+
+            return handler(params, token);
+        });
+    }
+
+    private registerNotification(method: string, handler: LspNotificationHandler): void {
+        this.connection.onNotification(method, (params) => {
+            if (this.state !== "initialized") {
+                return;
+            }
+
+            this.traceMessage(`Received notification "${method}".`);
+            try {
+                const result = handler(params);
+                if (result instanceof Promise) {
+                    return result.catch((error: unknown) => {
+                        this.reportError(error);
+                    });
+                }
+            } catch (error: unknown) {
+                this.reportError(error);
+            }
+        });
+    }
+
+    private shutdown(): null {
+        if (this.state === "uninitialized") {
+            throw new LspError(-32002, "Server not initialized.");
+        }
+
+        this.state = "shutdown";
+
+        return null;
+    }
+
+    private exit(): void {
+        if (this.disposed) {
+            return;
+        }
+
+        const exitCode = this.state === "shutdown" ? 0 : 1;
+        this.dispose();
+        this.onExit?.(exitCode);
+    }
+
+    private setTrace(params: unknown): void {
+        if (typeof params !== "object" || params === null || !("value" in params)) {
+            return;
+        }
+
+        const value = (params as { value?: unknown; }).value;
+        if (value !== "off" && value !== "messages" && value !== "verbose") {
+            return;
+        }
+
+        this.traceLevel = value;
+        this.logMessage(LspMessageType.Log, `Trace level set to "${value}".`);
+    }
+
+    private traceMessage(message: string): void {
+        if (this.traceLevel !== "off") {
+            this.logMessage(LspMessageType.Debug, message);
+        }
+    }
+
+    private logMessage(type: LspMessageType, message: string): void {
+        if (this.state !== "initialized") {
+            return;
+        }
+
+        const params: LspLogMessageParams = { type, message };
+        this.connection.sendNotification("window/logMessage", params);
+    }
+
+    private sendNotification(method: string, params?: unknown): void {
+        if (this.state !== "initialized") {
+            return;
+        }
+
+        this.connection.sendNotification(method, params);
+    }
+
+    private reportError(error: unknown): void {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`antlr-ng language server: ${message}`);
+        this.logMessage(LspMessageType.Error, message);
     }
 
     private publishDiagnostics(event: IDiagnosticsChangedEvent): void {
@@ -974,10 +1091,14 @@ export class AntlrLanguageServer {
             params.version = event.version;
         }
 
-        this.connection.sendNotification("textDocument/publishDiagnostics", params);
+        this.sendNotification("textDocument/publishDiagnostics", params);
     }
 
     private async initialize(params: unknown): Promise<LspInitializeResult> {
+        if (this.state !== "uninitialized") {
+            throw new LspError(-32600, "The server has already been initialized.");
+        }
+
         const context = "initialize";
         const record = AntlrLanguageServer.record(params, context);
         const rootUri = AntlrLanguageServer.optionalString(record.rootUri, context);
@@ -1018,6 +1139,8 @@ export class AntlrLanguageServer {
         }
 
         await this.service.initialize(initParams);
+        this.state = "initialized";
+        this.logMessage(LspMessageType.Info, "antlr-ng language server initialized.");
 
         return {
             capabilities: {
@@ -1143,50 +1266,50 @@ export class AntlrLanguageServer {
         this.service.configure(serviceSettings);
     }
 
-    private async documentSymbols(params: unknown): Promise<LspDocumentSymbol[]> {
+    private async documentSymbols(params: unknown, token: ICancellationToken): Promise<LspDocumentSymbol[]> {
         const context = "textDocument/documentSymbol";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.documentUri(record, context);
-        const symbols = await this.service.getDocumentSymbols(uri);
+        const symbols = await this.service.getDocumentSymbols(uri, token);
 
         return AntlrLanguageServer.mapDocumentSymbols(symbols);
     }
 
-    private async definition(params: unknown): Promise<LspLocation | null> {
+    private async definition(params: unknown, token: ICancellationToken): Promise<LspLocation | null> {
         const context = "textDocument/definition";
         const record = AntlrLanguageServer.record(params, context);
         const { uri, position } = AntlrLanguageServer.textDocumentPosition(record, context);
-        const location = await this.service.getDefinition(uri, position);
+        const location = await this.service.getDefinition(uri, position, token);
 
         return location ?? null;
     }
 
-    private async references(params: unknown): Promise<LspLocation[]> {
+    private async references(params: unknown, token: ICancellationToken): Promise<LspLocation[]> {
         const context = "textDocument/references";
         const record = AntlrLanguageServer.record(params, context);
         const { uri, position } = AntlrLanguageServer.textDocumentPosition(record, context);
-        const locations = await this.service.getReferences(uri, position);
+        const locations = await this.service.getReferences(uri, position, token);
 
         return locations.map((location) => {
             return { uri: location.uri, range: location.range };
         });
     }
 
-    private async completion(params: unknown): Promise<LspCompletionItem[]> {
+    private async completion(params: unknown, token: ICancellationToken): Promise<LspCompletionItem[]> {
         const context = "textDocument/completion";
         const record = AntlrLanguageServer.record(params, context);
         const { uri, position } = AntlrLanguageServer.textDocumentPosition(record, context);
-        const items = await this.service.getCompletion(uri, position);
+        const items = await this.service.getCompletion(uri, position, token);
 
         return AntlrLanguageServer.mapCompletionItems(items);
     }
 
-    private async hover(params: unknown): Promise<LspHover | null> {
+    private async hover(params: unknown, token: ICancellationToken): Promise<LspHover | null> {
         const context = "textDocument/hover";
         const record = AntlrLanguageServer.record(params, context);
         const { uri, position } = AntlrLanguageServer.textDocumentPosition(record, context);
-        const symbol = await this.service.getSymbolAtPosition(uri, position)
-            ?? await this.service.getEnclosingSymbol(uri, position, true);
+        const symbol = await this.service.getSymbolAtPosition(uri, position, token)
+            ?? await this.service.getEnclosingSymbol(uri, position, true, token);
         if (!symbol) {
             return null;
         }
@@ -1208,7 +1331,7 @@ export class AntlrLanguageServer {
         return result;
     }
 
-    private async rename(params: unknown): Promise<LspWorkspaceEdit | null> {
+    private async rename(params: unknown, token: ICancellationToken): Promise<LspWorkspaceEdit | null> {
         const context = "textDocument/rename";
         const record = AntlrLanguageServer.record(params, context);
         const { uri, position } = AntlrLanguageServer.textDocumentPosition(record, context);
@@ -1216,12 +1339,12 @@ export class AntlrLanguageServer {
             AntlrLanguageServer.requiredField(record, "newName", context),
             context,
         );
-        const edit = await this.service.getRenameEdits(uri, position, newName);
+        const edit = await this.service.getRenameEdits(uri, position, newName, token);
 
         return edit ? AntlrLanguageServer.mapWorkspaceEdit(edit) : null;
     }
 
-    private async codeActions(params: unknown): Promise<LspCodeAction[]> {
+    private async codeActions(params: unknown, token: ICancellationToken): Promise<LspCodeAction[]> {
         const context = "textDocument/codeAction";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.documentUri(record, context);
@@ -1237,14 +1360,14 @@ export class AntlrLanguageServer {
             });
         }
 
-        const actions = await this.service.getCodeActions(uri, range, actionContext);
+        const actions = await this.service.getCodeActions(uri, range, actionContext, token);
 
         return actions.map((action) => {
             return AntlrLanguageServer.mapCodeAction(action);
         });
     }
 
-    private async refactoringEdits(params: unknown): Promise<IRefactoringResult> {
+    private async refactoringEdits(params: unknown, token: ICancellationToken): Promise<IRefactoringResult> {
         const context = "antlr/getRefactoringEdits";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
@@ -1252,7 +1375,7 @@ export class AntlrLanguageServer {
             AntlrLanguageServer.requiredField(record, "request", context),
             context,
         );
-        const result = await this.service.getRefactoringEdits(uri, request);
+        const result = await this.service.getRefactoringEdits(uri, request, token);
         const mapped: IRefactoringResult = {};
         if (result.edit) {
             mapped.edit = AntlrLanguageServer.mapWorkspaceEdit(result.edit);
@@ -1269,7 +1392,7 @@ export class AntlrLanguageServer {
         return mapped;
     }
 
-    private async convertLegacyGrammar(params: unknown): Promise<IGrammarConversionResult> {
+    private async convertLegacyGrammar(params: unknown, token: ICancellationToken): Promise<IGrammarConversionResult> {
         const context = "antlr/convertLegacyGrammar";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
@@ -1285,18 +1408,20 @@ export class AntlrLanguageServer {
             }
         }
 
-        return this.service.convertLegacyGrammar(uri, options);
+        return this.service.convertLegacyGrammar(uri, options, token);
     }
 
-    private async leftRecursionPredicates(params: unknown): Promise<ILeftRecursionPredicate[]> {
+    private async leftRecursionPredicates(params: unknown,
+        token: ICancellationToken): Promise<ILeftRecursionPredicate[]> {
         const context = "antlr/getLeftRecursionPredicates";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
 
-        return this.service.getLeftRecursionPredicates(uri);
+        return this.service.getLeftRecursionPredicates(uri, token);
     }
 
-    private async precedenceTable(params: unknown): Promise<IPrecedenceTable | undefined> {
+    private async precedenceTable(params: unknown,
+        token: ICancellationToken): Promise<IPrecedenceTable | undefined> {
         const context = "antlr/getPrecedenceTable";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
@@ -1305,14 +1430,14 @@ export class AntlrLanguageServer {
             context,
         );
 
-        return this.service.getPrecedenceTable(uri, position);
+        return this.service.getPrecedenceTable(uri, position, token);
     }
 
-    private async improvements(params: unknown): Promise<IImprovement[]> {
+    private async improvements(params: unknown, token: ICancellationToken): Promise<IImprovement[]> {
         const context = "antlr/getImprovements";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
-        const improvements = await this.service.getImprovements(uri);
+        const improvements = await this.service.getImprovements(uri, token);
 
         return improvements.map((improvement) => {
             if (!improvement.edit) {
@@ -1326,7 +1451,8 @@ export class AntlrLanguageServer {
         });
     }
 
-    private async formatDocument(params: unknown, withRange: boolean): Promise<LspTextEdit[]> {
+    private async formatDocument(params: unknown, withRange: boolean,
+        token: ICancellationToken): Promise<LspTextEdit[]> {
         const context = withRange ? "textDocument/rangeFormatting" : "textDocument/formatting";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.documentUri(record, context);
@@ -1338,8 +1464,8 @@ export class AntlrLanguageServer {
             ? await this.service.formatDocument(uri, options, AntlrLanguageServer.range(
                 AntlrLanguageServer.requiredField(record, "range", context),
                 context,
-            ))
-            : await this.service.formatDocument(uri, options);
+            ), token)
+            : await this.service.formatDocument(uri, options, undefined, token);
 
         return AntlrLanguageServer.mapTextEdits(edits);
     }
@@ -1358,7 +1484,7 @@ export class AntlrLanguageServer {
         };
     }
 
-    private async symbolInfo(params: unknown): Promise<ISymbolInfo | undefined> {
+    private async symbolInfo(params: unknown, token: ICancellationToken): Promise<ISymbolInfo | undefined> {
         const context = "antlr/getSymbolInfo";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
@@ -1367,18 +1493,18 @@ export class AntlrLanguageServer {
             context,
         );
 
-        return this.service.getSymbolInfo(uri, symbolName);
+        return this.service.getSymbolInfo(uri, symbolName, token);
     }
 
-    private async symbolAtPosition(params: unknown): Promise<ISymbolInfo | undefined> {
+    private async symbolAtPosition(params: unknown, token: ICancellationToken): Promise<ISymbolInfo | undefined> {
         const context = "antlr/getSymbolAtPosition";
         const record = AntlrLanguageServer.record(params, context);
         const { uri, position } = AntlrLanguageServer.uriPosition(record, context);
 
-        return this.service.getSymbolAtPosition(uri, position);
+        return this.service.getSymbolAtPosition(uri, position, token);
     }
 
-    private async enclosingSymbol(params: unknown): Promise<ISymbolInfo | undefined> {
+    private async enclosingSymbol(params: unknown, token: ICancellationToken): Promise<ISymbolInfo | undefined> {
         const context = "antlr/getEnclosingSymbol";
         const record = AntlrLanguageServer.record(params, context);
         const { uri, position } = AntlrLanguageServer.uriPosition(record, context);
@@ -1387,10 +1513,10 @@ export class AntlrLanguageServer {
             context,
         );
 
-        return this.service.getEnclosingSymbol(uri, position, ruleScope);
+        return this.service.getEnclosingSymbol(uri, position, ruleScope, token);
     }
 
-    private async symbolOccurrences(params: unknown): Promise<ISymbolInfo[]> {
+    private async symbolOccurrences(params: unknown, token: ICancellationToken): Promise<ISymbolInfo[]> {
         const context = "antlr/getSymbolOccurrences";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
@@ -1399,10 +1525,10 @@ export class AntlrLanguageServer {
             context,
         );
 
-        return this.service.getSymbolOccurrences(uri, symbolName);
+        return this.service.getSymbolOccurrences(uri, symbolName, token);
     }
 
-    private async referenceCount(params: unknown): Promise<number> {
+    private async referenceCount(params: unknown, token: ICancellationToken): Promise<number> {
         const context = "antlr/getReferenceCount";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
@@ -1411,18 +1537,18 @@ export class AntlrLanguageServer {
             context,
         );
 
-        return this.service.getReferenceCount(uri, symbolName);
+        return this.service.getReferenceCount(uri, symbolName, token);
     }
 
-    private async ruleAtPosition(params: unknown): Promise<IRuleAtPosition | undefined> {
+    private async ruleAtPosition(params: unknown, token: ICancellationToken): Promise<IRuleAtPosition | undefined> {
         const context = "antlr/getRuleAtPosition";
         const record = AntlrLanguageServer.record(params, context);
         const { uri, position } = AntlrLanguageServer.uriPosition(record, context);
 
-        return this.service.getRuleAtPosition(uri, position);
+        return this.service.getRuleAtPosition(uri, position, token);
     }
 
-    private async railroadDiagram(params: unknown): Promise<IRailroadDiagramResult> {
+    private async railroadDiagram(params: unknown, token: ICancellationToken): Promise<IRailroadDiagramResult> {
         const context = "antlr/getRailroadDiagram";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
@@ -1432,19 +1558,19 @@ export class AntlrLanguageServer {
         );
         const options = AntlrLanguageServer.railroadOptions(record.options, context);
 
-        return this.service.getRailroadDiagram(uri, rule, options);
+        return this.service.getRailroadDiagram(uri, rule, options, token);
     }
 
-    private async actions(params: unknown): Promise<ISymbolInfo[]> {
+    private async actions(params: unknown, token: ICancellationToken): Promise<ISymbolInfo[]> {
         const context = "antlr/getActions";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
         const type = AntlrLanguageServer.codeActionType(record.type, context);
 
-        return this.service.getActions(uri, type);
+        return this.service.getActions(uri, type, token);
     }
 
-    private async lexTestInput(params: unknown): Promise<ILexTestResult> {
+    private async lexTestInput(params: unknown, token: ICancellationToken): Promise<ILexTestResult> {
         const context = "antlr/lexTestInput";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
@@ -1454,10 +1580,10 @@ export class AntlrLanguageServer {
         );
         const actionFile = AntlrLanguageServer.optionalString(record.actionFile, context);
 
-        return this.service.lexTestInput(uri, input, actionFile);
+        return this.service.lexTestInput(uri, input, actionFile, token);
     }
 
-    private async parseTestInput(params: unknown): Promise<IParseTestResult> {
+    private async parseTestInput(params: unknown, token: ICancellationToken): Promise<IParseTestResult> {
         const context = "antlr/parseTestInput";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
@@ -1471,10 +1597,10 @@ export class AntlrLanguageServer {
         );
         const actionFile = AntlrLanguageServer.optionalString(record.actionFile, context);
 
-        return this.service.parseTestInput(uri, input, startRule, actionFile);
+        return this.service.parseTestInput(uri, input, startRule, actionFile, token);
     }
 
-    private async generateSentences(params: unknown): Promise<string[]> {
+    private async generateSentences(params: unknown, token: ICancellationToken): Promise<string[]> {
         const context = "antlr/generateSentences";
         const record = AntlrLanguageServer.record(params, context);
         const uri = AntlrLanguageServer.uriField(record, context);
@@ -1484,7 +1610,11 @@ export class AntlrLanguageServer {
         );
         const options = AntlrLanguageServer.sentenceOptions(record.options, context);
         const sentences: string[] = [];
-        for await (const sentence of this.service.generateSentences(uri, rule, options)) {
+        for await (const sentence of this.service.generateSentences(uri, rule, options, token)) {
+            if (token.isCancellationRequested) {
+                throw new Error("Request cancelled.");
+            }
+
             sentences.push(sentence);
         }
 

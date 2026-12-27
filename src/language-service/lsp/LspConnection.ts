@@ -14,17 +14,26 @@ import type {
 
 /** JSON-RPC connection over Node.js streams using the LSP base protocol. */
 export class LspConnection implements ILspMessageConnection {
+    public static readonly maxMessageLength = 64 * 1024 * 1024;
+
     private readonly requestHandlers = new Map<string, LspRequestHandler>();
     private readonly notificationHandlers = new Map<string, LspNotificationHandler>();
     private readonly pendingTokens = new Map<LspId, CancellationToken>();
     private readonly dataHandler: (chunk: Buffer | string) => void;
     private readonly endHandler: () => void;
     private readonly errorHandler: (error: Error) => void;
+    private readonly outputErrorHandler: (error: Error) => void;
+    private readonly report: (error: unknown) => void;
 
     private buffer: Buffer = Buffer.alloc(0);
     private disposed = false;
 
-    public constructor(private readonly input: Readable, private readonly output: Writable) {
+    public constructor(private readonly input: Readable, private readonly output: Writable,
+        errorHandler?: (error: unknown) => void) {
+        this.report = errorHandler ?? ((error: unknown): void => {
+            const message = error instanceof Error ? error.message : String(error);
+            console.error(`antlr-ng language server: ${message}`);
+        });
         this.dataHandler = (chunk: Buffer | string): void => {
             const data = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
             this.buffer = this.buffer.length === 0 ? data : Buffer.concat([this.buffer, data]);
@@ -34,8 +43,12 @@ export class LspConnection implements ILspMessageConnection {
             this.dispose();
         };
         this.errorHandler = (error: Error): void => {
-            this.reportError(error);
             this.dispose();
+            this.report(error);
+        };
+        this.outputErrorHandler = (error: Error): void => {
+            this.dispose();
+            this.report(error);
         };
     }
 
@@ -82,6 +95,7 @@ export class LspConnection implements ILspMessageConnection {
         this.input.on("data", this.dataHandler);
         this.input.on("end", this.endHandler);
         this.input.on("error", this.errorHandler);
+        this.output.on("error", this.outputErrorHandler);
     }
 
     public dispose(): void {
@@ -93,6 +107,7 @@ export class LspConnection implements ILspMessageConnection {
         this.input.removeListener("data", this.dataHandler);
         this.input.removeListener("end", this.endHandler);
         this.input.removeListener("error", this.errorHandler);
+        this.output.removeListener("error", this.outputErrorHandler);
 
         for (const token of this.pendingTokens.values()) {
             token.cancel();
@@ -132,9 +147,19 @@ export class LspConnection implements ILspMessageConnection {
         void Promise.resolve().then(() => {
             return handler(params, token);
         }).then((result) => {
-            this.sendResult(id, result);
+            if (token.isCancellationRequested) {
+                this.sendError(id, -32800, "Request cancelled");
+            } else {
+                this.sendResult(id, result);
+            }
         }, (error: unknown) => {
-            this.sendErrorFor(id, error);
+            if (token.isCancellationRequested) {
+                this.sendError(id, -32800, "Request cancelled");
+            } else {
+                this.sendErrorFor(id, error);
+            }
+        }).catch((error: unknown) => {
+            this.report(error);
         }).finally(() => {
             this.pendingTokens.delete(id);
         });
@@ -155,7 +180,7 @@ export class LspConnection implements ILspMessageConnection {
         void Promise.resolve().then(() => {
             return handler(params);
         }).catch((error: unknown) => {
-            this.reportError(error);
+            this.report(error);
         });
     }
 
@@ -203,9 +228,14 @@ export class LspConnection implements ILspMessageConnection {
             return;
         }
 
-        const body = Buffer.from(JSON.stringify(message), "utf8");
-        const header = Buffer.from(`Content-Length: ${body.length}\r\n\r\n`, "ascii");
-        this.output.write(Buffer.concat([header, body]));
+        try {
+            const body = Buffer.from(JSON.stringify(message), "utf8");
+            const header = Buffer.from(`Content-Length: ${body.length}\r\n\r\n`, "ascii");
+            this.output.write(Buffer.concat([header, body]));
+        } catch (error: unknown) {
+            this.dispose();
+            this.report(error);
+        }
     }
 
     private processMessages(): void {
@@ -219,6 +249,13 @@ export class LspConnection implements ILspMessageConnection {
             const contentLength = LspConnection.contentLength(header);
             if (contentLength < 0) {
                 this.buffer = Buffer.alloc(0);
+                this.report(new Error("Invalid or missing Content-Length header."));
+
+                return;
+            }
+            if (contentLength > LspConnection.maxMessageLength) {
+                this.dispose();
+                this.report(new Error("The incoming message exceeds the maximum allowed size."));
 
                 return;
             }
@@ -234,13 +271,8 @@ export class LspConnection implements ILspMessageConnection {
             try {
                 this.handleMessage(JSON.parse(body) as unknown);
             } catch (error: unknown) {
-                this.reportError(error);
+                this.report(error);
             }
         }
-    }
-
-    private reportError(error: unknown): void {
-        const message = error instanceof Error ? error.message : String(error);
-        console.error(`antlr-ng language server: ${message}`);
     }
 }

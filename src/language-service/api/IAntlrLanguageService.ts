@@ -34,7 +34,7 @@ export interface IAntlrLanguageService {
 
     getDiagnostics(uri: string, token?: ICancellationToken): Promise<IDiagnostic[]>;
     getGrammarInfo(uri: string, token?: ICancellationToken): Promise<IGrammarInfo>;
-    getDependencies(uri: string): Promise<string[]>;
+    getDependencies(uri: string, token?: ICancellationToken): Promise<string[]>;
     getAnalysisSnapshot(uri: string, token?: ICancellationToken): Promise<IAnalysisSnapshot>;
 
     /**
@@ -47,30 +47,43 @@ export interface IAntlrLanguageService {
      */
     getFreshAnalysisSnapshot(uri: string, token?: ICancellationToken): Promise<IAnalysisSnapshot>;
 
-    getDocumentSymbols(uri: string): Promise<ISymbolInfo[]>;
-    getSymbolInfo(uri: string, symbolName: string): Promise<ISymbolInfo | undefined>;
-    getSymbolAtPosition(uri: string, position: IPosition): Promise<ISymbolInfo | undefined>;
-    getEnclosingSymbol(uri: string, position: IPosition, ruleScope: boolean): Promise<ISymbolInfo | undefined>;
-    getDefinition(uri: string, position: IPosition): Promise<ILocation | undefined>;
-    getReferences(uri: string, position: IPosition): Promise<ILocation[]>;
-    getSymbolOccurrences(uri: string, symbolName: string): Promise<ISymbolInfo[]>;
-    getReferenceCount(uri: string, symbolName: string): Promise<number>;
-    getCompletion(uri: string, position: IPosition): Promise<ICompletionItem[]>;
-    getRenameEdits(uri: string, position: IPosition, newName: string): Promise<IWorkspaceEdit | undefined>;
-    getCodeActions(uri: string, range: IRange, context?: ICodeActionContext): Promise<ICodeAction[]>;
-    getRefactoringEdits(uri: string, request: IRefactoringRequest): Promise<IRefactoringResult>;
-    convertLegacyGrammar(uri: string, options?: IGrammarConversionOptions): Promise<IGrammarConversionResult>;
-    getImprovements(uri: string): Promise<IImprovement[]>;
-    getLeftRecursionPredicates(uri: string): Promise<ILeftRecursionPredicate[]>;
-    getPrecedenceTable(uri: string, position: IPosition): Promise<IPrecedenceTable | undefined>;
-    formatDocument(uri: string, options: IFormattingOptions, range?: IRange): Promise<ITextEdit[]>;
-    getRuleAtPosition(uri: string, position: IPosition): Promise<IRuleAtPosition | undefined>;
+    getDocumentSymbols(uri: string, token?: ICancellationToken): Promise<ISymbolInfo[]>;
+    getSymbolInfo(uri: string, symbolName: string, token?: ICancellationToken): Promise<ISymbolInfo | undefined>;
+    getSymbolAtPosition(uri: string, position: IPosition,
+        token?: ICancellationToken): Promise<ISymbolInfo | undefined>;
+    getEnclosingSymbol(uri: string, position: IPosition, ruleScope: boolean,
+        token?: ICancellationToken): Promise<ISymbolInfo | undefined>;
+    getDefinition(uri: string, position: IPosition, token?: ICancellationToken): Promise<ILocation | undefined>;
+    getReferences(uri: string, position: IPosition, token?: ICancellationToken): Promise<ILocation[]>;
+    getSymbolOccurrences(uri: string, symbolName: string,
+        token?: ICancellationToken): Promise<ISymbolInfo[]>;
+    getReferenceCount(uri: string, symbolName: string, token?: ICancellationToken): Promise<number>;
+    getCompletion(uri: string, position: IPosition, token?: ICancellationToken): Promise<ICompletionItem[]>;
+    getRenameEdits(uri: string, position: IPosition, newName: string,
+        token?: ICancellationToken): Promise<IWorkspaceEdit | undefined>;
+    getCodeActions(uri: string, range: IRange, context?: ICodeActionContext,
+        token?: ICancellationToken): Promise<ICodeAction[]>;
+    getRefactoringEdits(uri: string, request: IRefactoringRequest,
+        token?: ICancellationToken): Promise<IRefactoringResult>;
+    convertLegacyGrammar(uri: string, options?: IGrammarConversionOptions,
+        token?: ICancellationToken): Promise<IGrammarConversionResult>;
+    getImprovements(uri: string, token?: ICancellationToken): Promise<IImprovement[]>;
+    getLeftRecursionPredicates(uri: string, token?: ICancellationToken): Promise<ILeftRecursionPredicate[]>;
+    getPrecedenceTable(uri: string, position: IPosition,
+        token?: ICancellationToken): Promise<IPrecedenceTable | undefined>;
+    formatDocument(uri: string, options: IFormattingOptions, range?: IRange,
+        token?: ICancellationToken): Promise<ITextEdit[]>;
+    getRuleAtPosition(uri: string, position: IPosition,
+        token?: ICancellationToken): Promise<IRuleAtPosition | undefined>;
 
-    getRailroadDiagram(uri: string, rule: string,
-        options: IRailroadDiagramOptions): Promise<IRailroadDiagramResult>;
-    getActions(uri: string, type?: CodeActionType): Promise<ISymbolInfo[]>;
+    getRailroadDiagram(uri: string, rule: string, options: IRailroadDiagramOptions,
+        token?: ICancellationToken): Promise<IRailroadDiagramResult>;
+    getActions(uri: string, type?: CodeActionType, token?: ICancellationToken): Promise<ISymbolInfo[]>;
 
-    lexTestInput(uri: string, input: string, actionFile?: string): Promise<ILexTestResult>;
-    parseTestInput(uri: string, input: string, startRule: string, actionFile?: string): Promise<IParseTestResult>;
-    generateSentences(uri: string, rule: string, options: ISentenceGenerationOptions): AsyncIterable<string>;
+    lexTestInput(uri: string, input: string, actionFile?: string,
+        token?: ICancellationToken): Promise<ILexTestResult>;
+    parseTestInput(uri: string, input: string, startRule: string, actionFile?: string,
+        token?: ICancellationToken): Promise<IParseTestResult>;
+    generateSentences(uri: string, rule: string, options: ISentenceGenerationOptions,
+        token?: ICancellationToken): AsyncIterable<string>;
 }

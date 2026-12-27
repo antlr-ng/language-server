@@ -129,7 +129,9 @@ Configuration comes from client settings only; there is no workspace configurati
 
 | Method | Support |
 |--------|---------|
-| `initialize`, `shutdown`, `exit` | Lifecycle handling |
+| `initialize`, `shutdown`, `exit` | Lifecycle handling with standard state errors |
+| `$/cancelRequest` | Request cancellation with `RequestCancelled` (`-32800`) errors |
+| `$/setTrace` | Enables basic request and notification tracing via `window/logMessage` |
 | `textDocument/didOpen`, `didChange`, `didClose` | Document synchronization with incremental changes |
 | `workspace/didChangeConfiguration` | Settings listed above |
 | `textDocument/documentSymbol` | Hierarchical document symbols |
@@ -142,7 +144,13 @@ Configuration comes from client settings only; there is no workspace configurati
 | `textDocument/formatting`, `textDocument/rangeFormatting` | Formatting with `antlr-format` |
 | `textDocument/diagnostic` | Pull diagnostics; results are also pushed via `textDocument/publishDiagnostics` |
 
-The server sends `antlr/analysisChanged` notifications when the analysis state of a document changes.
+The server sends `antlr/analysisChanged` notifications when the analysis state of a document changes. It follows the
+LSP lifecycle: requests before `initialize` fail with `-32002`, `initialize` is accepted once, `shutdown` is
+idempotent, and requests after shutdown fail with `-32600`. The `exit` notification terminates the server process with
+exit code `0` when `shutdown` was requested and `1` otherwise.
+
+Server errors and status messages are reported through `window/logMessage` and additionally written to standard error
+when the server runs as a process. Notification handler failures are logged rather than silently dropped.
 
 Not yet supported: `textDocument/didSave`, `workspace/didChangeWatchedFiles`, workspace folders, `workspace/symbol`,
 `textDocument/documentLink`, `textDocument/foldingRange`, `textDocument/semanticTokens` and
