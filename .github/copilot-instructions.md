@@ -195,6 +195,13 @@ Vite only transpiles; type checking is separate. The `typescript` 6.0.3 package 
 
 ---
 
+## Collaboration
+
+- Changes to `main` go through a pull request so another maintainer can review them. Never push directly to `main` or
+  bypass the branch ruleset (required pull request and verified signatures).
+
+---
+
 ## Branding
 
 - Always use the brand name `antlr-ng` when the product or tool is mentioned; do not refer to it as ANTLR or ANTLR4.

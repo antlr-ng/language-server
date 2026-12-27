@@ -123,6 +123,12 @@ package names) unless a rename is explicitly requested.
   [antlr-ng/language-server-framework#1](https://github.com/antlr-ng/language-server-framework/issues/1). Update the
   relevant issue or an ADR when a decision changes.
 
+## Branches and pull requests
+
+- Never push directly to `main`, including release commits. Create a branch and open a pull request so another
+  maintainer can review the change before it is merged.
+- Do not bypass repository rulesets (required pull request and verified signatures), even when credentials allow it.
+
 ## Commits
 
 - Commit only when the user asks for it. A finished task or a green test run is no reason to commit.
