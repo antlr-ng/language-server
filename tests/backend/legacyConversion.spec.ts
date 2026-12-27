@@ -9,7 +9,6 @@ import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import { GrammarType } from "../../src/language-service/api/index.js";
 import { LegacyAntlrConverter } from "../../src/language-service/conversion/LegacyAntlrConverter.js";
 import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
@@ -27,7 +26,7 @@ describe("Legacy ANTLR v2/v3 conversion", () => {
     });
 
     beforeEach(async () => {
-        service = new GrammarLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService();
         await service.initialize({ initializationOptions: { baseDir: process.cwd() } });
     });
 

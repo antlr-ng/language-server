@@ -219,9 +219,9 @@ The following stays outside the server:
 | Start the server over stdio | `npm start` |
 
 Source lives under `src/`: `src/server.ts` is the stdio entry point, `src/language-service/lsp` contains the LSP
-adapter and transport, `src/language-service` the grammar analysis, API and refactorings, and `src/backend` the legacy
-grammar backend. Tests live under `tests/`. Architecture decisions are recorded in [doc/adr](doc/adr/README.md), and
-the engineering guidelines are in [AGENTS.md](AGENTS.md).
+adapter and transport, and `src/language-service` the grammar analysis, symbol model, syntax features, API and
+refactorings. Tests live under `tests/`. Architecture decisions are recorded in [doc/adr](doc/adr/README.md), and the
+engineering guidelines are in [AGENTS.md](AGENTS.md).
 
 ## License
 

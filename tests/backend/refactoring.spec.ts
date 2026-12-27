@@ -9,7 +9,6 @@ import { pathToFileURL } from "node:url";
 import { CharStream, CommonTokenStream, ParserRuleContext, TerminalNode, type ParseTree } from "antlr4ng";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import { AnalysisInterpreter } from "../../src/language-service/analysis/AnalysisInterpreter.js";
 import { InterpreterErrorListener } from "../../src/language-service/analysis/InterpreterErrorListener.js";
 import { PredicateLexerInterpreter } from "../../src/language-service/analysis/PredicateLexerInterpreter.js";
@@ -212,7 +211,7 @@ describe("Grammar refactorings", () => {
     });
 
     beforeEach(async () => {
-        service = new GrammarLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService();
         await service.initialize({ initializationOptions: { baseDir: process.cwd() } });
     });
 

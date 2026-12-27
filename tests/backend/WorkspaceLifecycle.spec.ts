@@ -9,7 +9,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import {
     FileChangeType, GrammarType, IAnalysisChangedEvent, IDiagnosticsChangedEvent,
 } from "../../src/language-service/api/index.js";
@@ -45,7 +44,7 @@ describe("Workspace and file lifecycle", () => {
 
     beforeEach(async () => {
         fs.mkdirSync(workspaceDirectory, { recursive: true });
-        service = new GrammarLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService();
         await service.initialize({
             workspaceFolders: [{ uri: pathToFileURL(workspaceDirectory).toString(), name: "workspace" }],
         });
@@ -65,7 +64,7 @@ describe("Workspace and file lifecycle", () => {
         const sharedB = writeGrammar("folderB/Shared.g4", "lexer grammar Shared;\nB: 'b';\n");
 
         service.dispose();
-        service = new GrammarLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService();
         await service.initialize({
             workspaceFolders: [
                 { uri: pathToFileURL(path.dirname(fileURLToPath(folderA))).toString(), name: "A" },
@@ -182,7 +181,7 @@ describe("Workspace and file lifecycle", () => {
         const mainA = writeGrammar("frameA/MainA.g4", "grammar MainA;\nstart: 'a';\n");
         const mainB = writeGrammar("frameB/MainB.g4", "grammar MainB;\nstart: 'b';\n");
         service.dispose();
-        service = new GrammarLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService();
         await service.initialize({
             workspaceFolders: [
                 { uri: pathToFileURL(path.dirname(fileURLToPath(mainA))).toString(), name: "A" },

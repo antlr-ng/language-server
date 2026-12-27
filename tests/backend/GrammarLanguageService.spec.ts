@@ -9,7 +9,6 @@ import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import { ATNGraphBuilder } from "../../src/language-service/analysis/ATNGraphBuilder.js";
 import { AnalysisScheduler } from "../../src/language-service/analysis/AnalysisScheduler.js";
 import {
@@ -41,7 +40,7 @@ describe("GrammarLanguageService", () => {
     });
 
     beforeEach(async () => {
-        service = new GrammarLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService();
         await service.initialize({ initializationOptions: { baseDir: process.cwd() } });
     });
 

@@ -16,6 +16,13 @@ import { GrammarSyntaxParser, grammarRules } from "./GrammarSyntaxParser.js";
 export type GrammarReferenceResolver = (reference: string, isPath: boolean,
     isTokenVocab: boolean) => string | undefined;
 
+/** A grammar reference such as an import or a `tokenVocab` option value. */
+export interface IGrammarReference {
+    value: string;
+    isPath: boolean;
+    isTokenVocab: boolean;
+}
+
 /** Syntax-only features (document links, folding and selection ranges) computed from the grammar syntax tree. */
 export class GrammarSyntaxFeatures {
     /**
@@ -110,6 +117,58 @@ export class GrammarSyntaxFeatures {
         return positions.map((position) => {
             return GrammarSyntaxFeatures.selectionRangeAt(tree, text, position);
         });
+    }
+
+    /**
+     * Collects grammar import and `tokenVocab` references from a grammar document.
+     *
+     * @param text The grammar document text.
+     *
+     * @returns The grammar references in source order.
+     */
+    public static grammarReferences(text: string): IGrammarReference[] {
+        const tree = GrammarSyntaxFeatures.parse(text);
+        const result: IGrammarReference[] = [];
+        for (const delegate of GrammarSyntaxHelpers.contextsOfRule(tree, grammarRules.RULE_delegateGrammar)) {
+            const identifiers = GrammarSyntaxHelpers.childContexts(delegate, grammarRules.RULE_identifier);
+            const identifier = identifiers.at(-1);
+            if (identifier) {
+                const reference = GrammarSyntaxFeatures.identifierReference(text, identifier);
+                if (reference) {
+                    result.push({ value: reference.value, isPath: false, isTokenVocab: false });
+                }
+                continue;
+            }
+
+            const literal = GrammarSyntaxHelpers.collectTerminals(delegate).find((terminal) => {
+                return GrammarSyntaxFeatures.isStringLiteral(terminal.symbol.text);
+            });
+            if (literal) {
+                const reference = GrammarSyntaxFeatures.stringReference(text, literal);
+                if (reference) {
+                    result.push({ value: reference.value, isPath: true, isTokenVocab: false });
+                }
+            }
+        }
+
+        for (const option of GrammarSyntaxHelpers.contextsOfRule(tree, grammarRules.RULE_option)) {
+            const name = GrammarSyntaxHelpers.childContext(option, grammarRules.RULE_identifier);
+            if (!name || GrammarSyntaxHelpers.identifierText(name) !== "tokenVocab") {
+                continue;
+            }
+
+            const value = GrammarSyntaxHelpers.childContext(option, grammarRules.RULE_optionValue);
+            if (!value) {
+                continue;
+            }
+
+            const reference = GrammarSyntaxFeatures.optionReference(text, value);
+            if (reference) {
+                result.push({ value: reference.value, isPath: reference.isPath, isTokenVocab: true });
+            }
+        }
+
+        return result;
     }
 
     private static isStringLiteral(value: string | undefined): value is string {

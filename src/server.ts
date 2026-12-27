@@ -4,7 +4,6 @@
  * Licensed under the MIT License. See the LICENSE file in the project root for license information.
  */
 
-import { GrammarBackend } from "./backend/GrammarBackend.js";
 import { GrammarLanguageService } from "./language-service/GrammarLanguageService.js";
 import { AntlrLanguageServer } from "./language-service/lsp/AntlrLanguageServer.js";
 
@@ -25,7 +24,7 @@ console.error("antlr-ng language server: listening on stdio");
 
 GrammarLanguageService.initialize();
 
-const service = new GrammarLanguageService(new GrammarBackend());
+const service = new GrammarLanguageService();
 AntlrLanguageServer.connect(service, process.stdin, process.stdout, (exitCode) => {
     process.exit(exitCode);
 });

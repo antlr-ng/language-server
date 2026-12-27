@@ -8,7 +8,6 @@ import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import {
     DiagnosticSeverity, DiagnosticTag, SymbolKind,
 } from "../../src/language-service/api/index.js";
@@ -33,7 +32,7 @@ describe("Grammar syntax features", () => {
     });
 
     beforeEach(async () => {
-        service = new GrammarLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService();
         await service.initialize({
             initializationOptions: { baseDir: path.resolve("syntax-features-test") },
         });

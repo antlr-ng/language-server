@@ -10,7 +10,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { CharStream, CommonTokenStream, ParserRuleContext, TerminalNode, type ParseTree } from "antlr4ng";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import { AnalysisInterpreter } from "../../src/language-service/analysis/AnalysisInterpreter.js";
 import { InterpreterErrorListener } from "../../src/language-service/analysis/InterpreterErrorListener.js";
 import { PredicateLexerInterpreter } from "../../src/language-service/analysis/PredicateLexerInterpreter.js";
@@ -154,7 +153,7 @@ describe("Grammar composition refactorings", () => {
 
     beforeEach(async () => {
         fs.mkdirSync(outputDirectory, { recursive: true });
-        service = new GrammarLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService();
         await service.initialize({ initializationOptions: { baseDir: outputDirectory } });
     });
 
@@ -218,7 +217,7 @@ describe("Grammar composition refactorings", () => {
         const splitFiles = applyWorkspaceEdit(originalFiles, result.edit);
         writeFiles(splitFiles);
         service.dispose();
-        service = new GrammarLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService();
         await service.initialize({ initializationOptions: { baseDir: outputDirectory } });
         service.didOpen({ uri: parserUri, languageId: "antlr", version: 1, text: parserText });
         service.didOpen({ uri: lexerUri, languageId: "antlr", version: 1, text: lexerText });
@@ -252,7 +251,7 @@ describe("Grammar composition refactorings", () => {
         const combinedFiles = new Map([[combinedUriAgain, recombinedText]]);
         writeFiles(combinedFiles);
         service.dispose();
-        service = new GrammarLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService();
         await service.initialize({ initializationOptions: { baseDir: outputDirectory } });
         service.didOpen({ uri: combinedUriAgain, languageId: "antlr", version: 1, text: recombinedText });
         for (let i = 0; i < corpus.length; i++) {
@@ -981,7 +980,7 @@ describe("Grammar composition refactorings", () => {
         const extractionFiles = new Map([[uri, sourceText], [targetUri, targetText]]);
         writeFiles(extractionFiles);
         service.dispose();
-        service = new GrammarLanguageService(new GrammarBackend());
+        service = new GrammarLanguageService();
         await service.initialize({ initializationOptions: { baseDir: outputDirectory } });
         service.didOpen({ uri, languageId: "antlr", version: 1, text: sourceText });
         service.didOpen({ uri: targetUri, languageId: "antlr", version: 1, text: targetText });

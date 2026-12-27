@@ -10,7 +10,6 @@ import { pathToFileURL } from "node:url";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
 import {
     CodeActionKind, CodeActionType, DiagnosticSeverity, DiagnosticTag, FileChangeType, GrammarType,
     IAnalysisChangedEvent, ICancellationToken, ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IGrammarInfo,
@@ -1432,7 +1431,7 @@ describe("AntlrLanguageServer", () => {
         const input = new PassThrough();
         const output = new PassThrough();
         const messages = connectFrames(output);
-        const service = new GrammarLanguageService(new GrammarBackend());
+        const service = new GrammarLanguageService();
         const server = AntlrLanguageServer.connect(service, input, output);
         const grammarFile = path.resolve("tests/backend/test-data/t.g4");
         const grammarUri = pathToFileURL(grammarFile).toString();

@@ -7,14 +7,15 @@
 
 import { ParserRuleContext, TerminalNode } from "antlr4ng";
 
-import { grammarRules, grammarTokens } from "../language-service/syntax/GrammarSyntaxParser.js";
-import type { IRRDDiagramNode, IRRDNode } from "../types.js";
-import { BackendUtils } from "./BackendUtils.js";
+import type { IRRDDiagramNode, IRRDNode } from "../api/types.js";
+import { GrammarSyntaxHelpers } from "../refactoring/GrammarSyntaxHelpers.js";
+import { grammarRules, grammarTokens } from "./GrammarSyntaxParser.js";
 
 /**
- * A class to generate a structured model for railroad diagrams, which is laid out and rendered by the RRD renderer.
+ * Builds a structured model for railroad diagrams from a grammar syntax tree. The model is laid out and rendered by
+ * the client.
  */
-export class SVGGenerator {
+export class RailroadDiagramBuilder {
     // A tracker of the element's character count which was last added.
     // This is used to decide when to wrap a sequence into a new line.
     #nestedCharLength = 0;
@@ -44,8 +45,8 @@ export class SVGGenerator {
      * @returns The generated diagram model, a flag telling whether one of the rules had to be wrapped and a flag
      * telling whether the requested rule was found.
      */
-    public generate(tree: ParserRuleContext, name: string, strip: RegExp, wrapAfter: number):
-    [IRRDDiagramNode, boolean, boolean] {
+    public generate(tree: ParserRuleContext, name: string, strip: RegExp,
+        wrapAfter: number): [IRRDDiagramNode, boolean, boolean] {
         this.#requestedRuleName = name;
         this.#isWrapped = false;
         this.#stripPattern = strip;
@@ -159,10 +160,10 @@ export class SVGGenerator {
 
     private visitParserRuleSpec(context: ParserRuleContext): IRRDNode {
         this.#nestedCharLength = 0;
-        const name = BackendUtils.terminalNode(context, grammarTokens.RULE_REF);
+        const name = GrammarSyntaxHelpers.terminalNode(context, grammarTokens.RULE_REF);
         if (name?.getText() === this.#requestedRuleName) {
-            const ruleBlock = BackendUtils.childContext(context, grammarRules.RULE_ruleBlock)!;
-            const altList = BackendUtils.childContext(ruleBlock, grammarRules.RULE_ruleAltList)!;
+            const ruleBlock = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_ruleBlock)!;
+            const altList = GrammarSyntaxHelpers.childContext(ruleBlock, grammarRules.RULE_ruleAltList)!;
 
             return { kind: "diagram", complex: true, item: this.visitRuleAltList(altList) };
         }
@@ -174,8 +175,8 @@ export class SVGGenerator {
         const items: IRRDNode[] = [];
         let maxChildCharLength = 0;
 
-        for (const labeledAlt of BackendUtils.childContexts(context, grammarRules.RULE_labeledAlt)) {
-            const alternative = BackendUtils.childContext(labeledAlt, grammarRules.RULE_alternative)!;
+        for (const labeledAlt of GrammarSyntaxHelpers.childContexts(context, grammarRules.RULE_labeledAlt)) {
+            const alternative = GrammarSyntaxHelpers.childContext(labeledAlt, grammarRules.RULE_alternative)!;
             items.push(this.visitAlternative(alternative));
             if (this.#nestedCharLength > maxChildCharLength) {
                 maxChildCharLength = this.#nestedCharLength;
@@ -188,10 +189,10 @@ export class SVGGenerator {
     }
 
     private visitLexerRuleSpec(context: ParserRuleContext): IRRDNode {
-        const name = BackendUtils.terminalNode(context, grammarTokens.TOKEN_REF);
+        const name = GrammarSyntaxHelpers.terminalNode(context, grammarTokens.TOKEN_REF);
         if (name?.getText() === this.#requestedRuleName) {
-            const ruleBlock = BackendUtils.childContext(context, grammarRules.RULE_lexerRuleBlock)!;
-            const altList = BackendUtils.childContext(ruleBlock, grammarRules.RULE_lexerAltList)!;
+            const ruleBlock = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_lexerRuleBlock)!;
+            const altList = GrammarSyntaxHelpers.childContext(ruleBlock, grammarRules.RULE_lexerAltList)!;
 
             return { kind: "diagram", complex: false, item: this.visitLexerAltList(altList) };
         }
@@ -200,7 +201,7 @@ export class SVGGenerator {
     }
 
     private visitLexerAltList(context: ParserRuleContext): IRRDNode {
-        const items = BackendUtils.childContexts(context, grammarRules.RULE_lexerAlt).map((alternative) => {
+        const items = GrammarSyntaxHelpers.childContexts(context, grammarRules.RULE_lexerAlt).map((alternative) => {
             return this.visitLexerAlt(alternative);
         });
 
@@ -208,7 +209,7 @@ export class SVGGenerator {
     }
 
     private visitLexerAlt(context: ParserRuleContext): IRRDNode {
-        const elements = BackendUtils.childContext(context, grammarRules.RULE_lexerElements);
+        const elements = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_lexerElements);
         if (elements) {
             return this.visitLexerElements(elements);
         }
@@ -219,7 +220,7 @@ export class SVGGenerator {
     private visitLexerElements(context: ParserRuleContext): IRRDNode {
         const rows: IRRDNode[][] = [[]];
         let currentLength = 0;
-        for (const element of BackendUtils.childContexts(context, grammarRules.RULE_lexerElement)) {
+        for (const element of GrammarSyntaxHelpers.childContexts(context, grammarRules.RULE_lexerElement)) {
             if (rows[rows.length - 1].length > 0 && currentLength > 4) {
                 rows.push([]);
                 currentLength = 0;
@@ -241,24 +242,24 @@ export class SVGGenerator {
     }
 
     private visitLexerElement(context: ParserRuleContext): IRRDNode {
-        const suffix = BackendUtils.childContext(context, grammarRules.RULE_ebnfSuffix);
-        const lexerAtom = BackendUtils.childContext(context, grammarRules.RULE_lexerAtom);
+        const suffix = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_ebnfSuffix);
+        const lexerAtom = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_lexerAtom);
         if (lexerAtom) {
             const node = this.visitLexerAtom(lexerAtom);
 
             return suffix ? this.wrapWithSuffix(suffix, node) : node;
         }
 
-        const lexerBlock = BackendUtils.childContext(context, grammarRules.RULE_lexerBlock);
+        const lexerBlock = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_lexerBlock);
         if (lexerBlock) {
-            const altList = BackendUtils.childContext(lexerBlock, grammarRules.RULE_lexerAltList)!;
+            const altList = GrammarSyntaxHelpers.childContext(lexerBlock, grammarRules.RULE_lexerAltList)!;
             const node = this.visitLexerAltList(altList);
 
             return suffix ? this.wrapWithSuffix(suffix, node) : node;
         }
 
-        if (BackendUtils.terminalNode(context, grammarTokens.QUESTION)) {
-            const action = BackendUtils.childContext(context, grammarRules.RULE_actionBlock);
+        if (GrammarSyntaxHelpers.terminalNode(context, grammarTokens.QUESTION)) {
+            const action = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_actionBlock);
 
             return { kind: "comment", text: `${action?.getText() ?? ""}?`, cls: "rrd-predicate" };
         }
@@ -269,7 +270,7 @@ export class SVGGenerator {
     private visitAltList(context: ParserRuleContext): IRRDNode {
         const items: IRRDNode[] = [];
         let maxChildCharLength = 0;
-        for (const alternative of BackendUtils.childContexts(context, grammarRules.RULE_alternative)) {
+        for (const alternative of GrammarSyntaxHelpers.childContexts(context, grammarRules.RULE_alternative)) {
             items.push(this.visitAlternative(alternative));
             if (this.#nestedCharLength > maxChildCharLength) {
                 maxChildCharLength = this.#nestedCharLength;
@@ -283,7 +284,7 @@ export class SVGGenerator {
     private visitAlternative(context: ParserRuleContext): IRRDNode {
         const rows: IRRDNode[][] = [[]];
 
-        const optionsContext = BackendUtils.childContext(context, grammarRules.RULE_elementOptions);
+        const optionsContext = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_elementOptions);
         if (optionsContext) {
             rows[0].push(this.visitElementOptions(optionsContext));
         }
@@ -291,7 +292,7 @@ export class SVGGenerator {
         const wrapAfter = this.#wrapAfter || 1e6;
         let currentCharLength = 0;
         let maxChildCharLength = 0;
-        for (const element of BackendUtils.childContexts(context, grammarRules.RULE_element)) {
+        for (const element of GrammarSyntaxHelpers.childContexts(context, grammarRules.RULE_element)) {
             const subNode = this.visitElement(element);
             if (currentCharLength > maxChildCharLength) {
                 maxChildCharLength = currentCharLength;
@@ -323,28 +324,28 @@ export class SVGGenerator {
     }
 
     private visitElement(context: ParserRuleContext): IRRDNode {
-        const suffix = BackendUtils.childContext(context, grammarRules.RULE_ebnfSuffix);
-        const labeledElement = BackendUtils.childContext(context, grammarRules.RULE_labeledElement);
+        const suffix = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_ebnfSuffix);
+        const labeledElement = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_labeledElement);
         if (labeledElement) {
             const node = this.visitLabeledElement(labeledElement);
 
             return suffix ? this.wrapWithSuffix(suffix, node) : node;
         }
 
-        const atom = BackendUtils.childContext(context, grammarRules.RULE_atom);
+        const atom = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_atom);
         if (atom) {
             const node = this.visitAtom(atom);
 
             return suffix ? this.wrapWithSuffix(suffix, node) : node;
         }
 
-        const ebnf = BackendUtils.childContext(context, grammarRules.RULE_ebnf);
+        const ebnf = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_ebnf);
         if (ebnf) {
             return this.visitEbnf(ebnf);
         }
 
-        if (BackendUtils.terminalNode(context, grammarTokens.QUESTION)) {
-            const action = BackendUtils.childContext(context, grammarRules.RULE_actionBlock);
+        if (GrammarSyntaxHelpers.terminalNode(context, grammarTokens.QUESTION)) {
+            const action = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_actionBlock);
 
             return { kind: "comment", text: `${action?.getText() ?? ""}?`, cls: "rrd-predicate" };
         }
@@ -357,23 +358,23 @@ export class SVGGenerator {
     }
 
     private visitLabeledElement(context: ParserRuleContext): IRRDNode {
-        const atom = BackendUtils.childContext(context, grammarRules.RULE_atom);
+        const atom = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_atom);
         if (atom) {
             return this.visitAtom(atom);
         }
 
-        const block = BackendUtils.childContext(context, grammarRules.RULE_block)!;
-        const altList = BackendUtils.childContext(block, grammarRules.RULE_altList)!;
+        const block = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_block)!;
+        const altList = GrammarSyntaxHelpers.childContext(block, grammarRules.RULE_altList)!;
 
         return this.visitAltList(altList);
     }
 
     private visitEbnf(context: ParserRuleContext): IRRDNode {
-        const block = BackendUtils.childContext(context, grammarRules.RULE_block)!;
-        const altList = BackendUtils.childContext(block, grammarRules.RULE_altList)!;
-        const blockSuffix = BackendUtils.childContext(context, grammarRules.RULE_blockSuffix);
+        const block = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_block)!;
+        const altList = GrammarSyntaxHelpers.childContext(block, grammarRules.RULE_altList)!;
+        const blockSuffix = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_blockSuffix);
         if (blockSuffix) {
-            const suffix = BackendUtils.childContext(blockSuffix, grammarRules.RULE_ebnfSuffix)!;
+            const suffix = GrammarSyntaxHelpers.childContext(blockSuffix, grammarRules.RULE_ebnfSuffix)!;
 
             return this.wrapWithSuffix(suffix, this.visitAltList(altList));
         }
@@ -382,29 +383,29 @@ export class SVGGenerator {
     }
 
     private visitLexerAtom(context: ParserRuleContext): IRRDNode {
-        const characterRange = BackendUtils.childContext(context, grammarRules.RULE_characterRange);
+        const characterRange = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_characterRange);
         if (characterRange) {
             return this.visitCharacterRange(characterRange);
         }
 
-        const terminalDef = BackendUtils.childContext(context, grammarRules.RULE_terminalDef);
+        const terminalDef = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_terminalDef);
         if (terminalDef) {
             return this.visitTerminalDef(terminalDef);
         }
 
-        const notSet = BackendUtils.childContext(context, grammarRules.RULE_notSet);
+        const notSet = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_notSet);
         if (notSet) {
             return this.visitNotSet(notSet);
         }
 
-        const charSet = BackendUtils.terminalNode(context, grammarTokens.LEXER_CHAR_SET);
+        const charSet = GrammarSyntaxHelpers.terminalNode(context, grammarTokens.LEXER_CHAR_SET);
         if (charSet) {
             return this.visitTerminal(charSet);
         }
 
-        const wildcard = BackendUtils.childContext(context, grammarRules.RULE_wildcard);
+        const wildcard = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_wildcard);
         const options = wildcard
-            ? BackendUtils.childContext(wildcard, grammarRules.RULE_elementOptions)
+            ? GrammarSyntaxHelpers.childContext(wildcard, grammarRules.RULE_elementOptions)
             : undefined;
         if (options) {
             return {
@@ -420,26 +421,26 @@ export class SVGGenerator {
     }
 
     private visitAtom(context: ParserRuleContext): IRRDNode {
-        const terminalDef = BackendUtils.childContext(context, grammarRules.RULE_terminalDef);
+        const terminalDef = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_terminalDef);
         if (terminalDef) {
             return this.visitTerminalDef(terminalDef);
         }
 
-        const ruleref = BackendUtils.childContext(context, grammarRules.RULE_ruleref);
+        const ruleref = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_ruleref);
         if (ruleref) {
-            const token = BackendUtils.terminalNode(ruleref, grammarTokens.RULE_REF)!;
+            const token = GrammarSyntaxHelpers.terminalNode(ruleref, grammarTokens.RULE_REF)!;
 
             return this.visitTerminal(token);
         }
 
-        const notSet = BackendUtils.childContext(context, grammarRules.RULE_notSet);
+        const notSet = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_notSet);
         if (notSet) {
             return this.visitNotSet(notSet);
         }
 
-        const wildcard = BackendUtils.childContext(context, grammarRules.RULE_wildcard);
+        const wildcard = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_wildcard);
         const options = wildcard
-            ? BackendUtils.childContext(wildcard, grammarRules.RULE_elementOptions)
+            ? GrammarSyntaxHelpers.childContext(wildcard, grammarRules.RULE_elementOptions)
             : undefined;
         if (options) {
             return {
@@ -456,18 +457,18 @@ export class SVGGenerator {
 
     private visitNotSet(context: ParserRuleContext): IRRDNode {
         const comment: IRRDNode = { kind: "comment", text: "not" };
-        const setElement = BackendUtils.childContext(context, grammarRules.RULE_setElement);
+        const setElement = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_setElement);
         if (setElement) {
             return { kind: "sequence", items: [comment, this.visitSetElement(setElement)] };
         }
 
-        const blockSet = BackendUtils.childContext(context, grammarRules.RULE_blockSet)!;
+        const blockSet = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_blockSet)!;
 
         return { kind: "sequence", items: [comment, this.visitBlockSet(blockSet)] };
     }
 
     private visitBlockSet(context: ParserRuleContext): IRRDNode {
-        const items = BackendUtils.childContexts(context, grammarRules.RULE_setElement).map((element) => {
+        const items = GrammarSyntaxHelpers.childContexts(context, grammarRules.RULE_setElement).map((element) => {
             return this.visitSetElement(element);
         });
 
@@ -475,27 +476,27 @@ export class SVGGenerator {
     }
 
     private visitSetElement(context: ParserRuleContext): IRRDNode {
-        const characterRange = BackendUtils.childContext(context, grammarRules.RULE_characterRange);
+        const characterRange = GrammarSyntaxHelpers.childContext(context, grammarRules.RULE_characterRange);
         if (characterRange) {
             return this.visitCharacterRange(characterRange);
         }
 
-        const token = BackendUtils.terminalNode(context, grammarTokens.TOKEN_REF);
+        const token = GrammarSyntaxHelpers.terminalNode(context, grammarTokens.TOKEN_REF);
         if (token) {
             return this.visitTerminal(token);
         }
 
-        const literal = BackendUtils.terminalNode(context, grammarTokens.STRING_LITERAL);
+        const literal = GrammarSyntaxHelpers.terminalNode(context, grammarTokens.STRING_LITERAL);
         if (literal) {
             return this.visitTerminal(literal);
         }
 
-        return this.visitTerminal(BackendUtils.terminalNode(context, grammarTokens.LEXER_CHAR_SET)!);
+        return this.visitTerminal(GrammarSyntaxHelpers.terminalNode(context, grammarTokens.LEXER_CHAR_SET)!);
     }
 
     private visitCharacterRange(context: ParserRuleContext): IRRDNode {
         // The second literal can be non-existing (e.g. if not properly quoted).
-        const literals = BackendUtils.terminalNodes(context, grammarTokens.STRING_LITERAL);
+        const literals = GrammarSyntaxHelpers.terminalNodes(context, grammarTokens.STRING_LITERAL);
         if (literals.length > 1) {
             return { kind: "terminal", text: `${literals[0].getText()} .. ${literals[1].getText()}` };
         }
@@ -504,12 +505,12 @@ export class SVGGenerator {
     }
 
     private visitTerminalDef(context: ParserRuleContext): IRRDNode {
-        const token = BackendUtils.terminalNode(context, grammarTokens.TOKEN_REF);
+        const token = GrammarSyntaxHelpers.terminalNode(context, grammarTokens.TOKEN_REF);
         if (token) {
             return this.visitTerminal(token, true);
         }
 
-        return this.visitTerminal(BackendUtils.terminalNode(context, grammarTokens.STRING_LITERAL)!);
+        return this.visitTerminal(GrammarSyntaxHelpers.terminalNode(context, grammarTokens.STRING_LITERAL)!);
     }
 
     private visitTerminal(node: TerminalNode, expandable = false): IRRDNode {

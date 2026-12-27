@@ -3,47 +3,66 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 
-import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
 
 describe("Grammar Formatting", () => {
-    const backend = new GrammarBackend(".", process.cwd());
     const grammarFile = "tests/backend/test-data/formatTest.g4";
     const source = "grammar F;\nmain: A|B ;\nA:'a';\nB:'b';\n";
+    const fullRange = {
+        start: { line: 0, character: 0 },
+        end: { line: 4, character: 0 },
+    };
+
+    let service: GrammarLanguageService;
+    let uri: string;
 
     beforeAll(() => {
-        backend.loadGrammar(grammarFile, source);
+        GrammarLanguageService.initialize();
     });
 
-    afterAll(() => {
-        backend.releaseGrammar(grammarFile);
+    beforeEach(async () => {
+        service = new GrammarLanguageService();
+        await service.initialize({ initializationOptions: { baseDir: process.cwd() } });
+        uri = pathToFileURL(path.resolve(grammarFile)).toString();
+        service.didOpen({ uri, languageId: "antlr", version: 1, text: source });
     });
 
-    it("Formats a complete grammar", () => {
-        const [text, start, stop] = backend.formatGrammar(grammarFile, { indentWidth: 4, columnLimit: 80 },
-            0, source.length);
-        expect(text).toBe("grammar F;\nmain: A | B;\nA: 'a';\nB: 'b';");
-        expect(start).toBe(0);
-        expect(stop).toBe(36);
+    afterEach(() => {
+        service.dispose();
     });
 
-    it("Formats a range", () => {
-        const [text, start, stop] = backend.formatGrammar(grammarFile, { indentWidth: 4, columnLimit: 80 },
-            11, source.length);
-        expect(text).toBe("main: A | B;\nA: 'a';\nB: 'b';");
-        expect(start).toBe(11);
-        expect(stop).toBe(36);
+    it("Formats a complete grammar", async () => {
+        const edits = await service.formatDocument(uri, { indentWidth: 4, columnLimit: 80 }, fullRange);
+        expect(edits).toHaveLength(1);
+        expect(edits[0].newText).toBe("grammar F;\nmain: A | B;\nA: 'a';\nB: 'b';");
+        expect(edits[0].range).toEqual(fullRange);
     });
 
-    it("Honors formatting options", () => {
-        const [shortText, shortStart, shortStop] = backend.formatGrammar(grammarFile,
-            { indentWidth: 2, allowShortBlocksOnASingleLine: false, allowShortRulesOnASingleLine: false },
-            0, source.length);
-        expect(shortText).toBe("grammar F;\nmain:\n  A\n  | B\n;\nA:\n  'a'\n;\nB:\n  'b'\n;");
-        expect(shortStart).toBe(0);
-        expect(shortStop).toBe(36);
+    it("Formats a range", async () => {
+        const range = {
+            start: { line: 1, character: 0 },
+            end: { line: 4, character: 0 },
+        };
+        const edits = await service.formatDocument(uri, { indentWidth: 4, columnLimit: 80 }, range);
+        expect(edits).toHaveLength(1);
+        expect(edits[0].newText).toBe("main: A | B;\nA: 'a';\nB: 'b';");
+        expect(edits[0].range).toEqual(range);
+    });
 
-        expect(backend.formatGrammar(grammarFile, { disabled: true }, 0, source.length)).toEqual(["", -1, -1]);
+    it("Honors formatting options", async () => {
+        const edits = await service.formatDocument(uri, {
+            indentWidth: 2,
+            allowShortBlocksOnASingleLine: false,
+            allowShortRulesOnASingleLine: false,
+        }, fullRange);
+        expect(edits).toHaveLength(1);
+        expect(edits[0].newText).toBe("grammar F;\nmain:\n  A\n  | B\n;\nA:\n  'a'\n;\nB:\n  'b'\n;");
+
+        expect(await service.formatDocument(uri, { disabled: true }, fullRange)).toEqual([]);
     });
 });

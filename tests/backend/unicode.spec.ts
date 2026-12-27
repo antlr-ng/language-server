@@ -5,7 +5,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { printableUnicodePoints, randomCodeBlocks } from "../../src/backend/Unicode.js";
+import { printableUnicodePoints, randomCodeBlocks } from "../../src/language-service/analysis/unicode.js";
 
 describe("Unicode Helpers", () => {
     afterEach(() => {

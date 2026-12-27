@@ -3,13 +3,15 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 
-import { GrammarBackend } from "../../src/backend/GrammarBackend.js";
-import { SymbolKind } from "../../src/types.js";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { SymbolKind } from "../../src/language-service/api/index.js";
+import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
 
 describe("Code Completion", () => {
-    const backend = new GrammarBackend(".", process.cwd());
     const grammarFile = "tests/backend/test-data/completionTest.g4";
     const source = [
         "grammar completionTest;",
@@ -23,19 +25,29 @@ describe("Code Completion", () => {
         "WS: [ \\t\\r\\n]+ -> skip;",
     ].join("\n");
 
+    let service: GrammarLanguageService;
+    let uri: string;
+
     beforeAll(() => {
-        backend.loadGrammar(grammarFile, source);
+        GrammarLanguageService.initialize();
     });
 
-    afterAll(() => {
-        backend.releaseGrammar(grammarFile);
+    beforeEach(async () => {
+        service = new GrammarLanguageService();
+        await service.initialize({ initializationOptions: { baseDir: process.cwd() } });
+        uri = pathToFileURL(path.resolve(grammarFile)).toString();
+        service.didOpen({ uri, languageId: "antlr", version: 1, text: source });
+    });
+
+    afterEach(() => {
+        service.dispose();
     });
 
     it("Completes grammar options", async () => {
-        const candidates = await backend.getCodeCompletionCandidates(grammarFile, 10, 2);
+        const candidates = await service.getCompletion(uri, { line: 1, character: 10 });
         expect(candidates).toHaveLength(7);
         expect(candidates.map((candidate) => {
-            return [candidate.kind, candidate.name];
+            return [candidate.kind, candidate.label];
         })).toEqual([
             [SymbolKind.Option, "superClass"],
             [SymbolKind.Option, "language"],
@@ -45,15 +57,12 @@ describe("Code Completion", () => {
             [SymbolKind.Option, "caseInsensitive"],
             [SymbolKind.Option, "exportMacro"],
         ]);
-        expect(candidates.every((candidate) => {
-            return candidate.source === grammarFile;
-        })).toBe(true);
     });
 
     it("Completes parser rule elements", async () => {
-        const candidates = await backend.getCodeCompletionCandidates(grammarFile, 8, 3);
+        const candidates = await service.getCompletion(uri, { line: 2, character: 8 });
         expect(candidates.map((candidate) => {
-            return [candidate.kind, candidate.name];
+            return [candidate.kind, candidate.label];
         })).toEqual([
             [SymbolKind.Operator, "< key = value >"],
             [SymbolKind.Operator, "|"],
@@ -73,9 +82,9 @@ describe("Code Completion", () => {
     });
 
     it("Completes lexer rule elements", async () => {
-        const candidates = await backend.getCodeCompletionCandidates(grammarFile, 14, 9);
+        const candidates = await service.getCompletion(uri, { line: 8, character: 14 });
         expect(candidates.map((candidate) => {
-            return [candidate.kind, candidate.name];
+            return [candidate.kind, candidate.label];
         })).toEqual([
             [SymbolKind.Operator, "?"],
             [SymbolKind.Operator, "*"],
@@ -92,9 +101,9 @@ describe("Code Completion", () => {
     });
 
     it("Completes lexer commands", async () => {
-        const candidates = await backend.getCodeCompletionCandidates(grammarFile, 20, 9);
+        const candidates = await service.getCompletion(uri, { line: 8, character: 20 });
         expect(candidates.map((candidate) => {
-            return [candidate.kind, candidate.name];
+            return [candidate.kind, candidate.label];
         })).toEqual([
             [SymbolKind.Keyword, "channel"],
             [SymbolKind.Keyword, "skip"],
