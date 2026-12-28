@@ -4,6 +4,8 @@
  * Licensed under the MIT License. See the LICENSE file in the project root for license information.
  */
 
+import { createConnection, NodePlatformService } from "@antlr-ng/language-server-framework/node";
+
 import { GrammarLanguageService } from "./language-service/GrammarLanguageService.js";
 import { AntlrLanguageServer } from "./language-service/lsp/AntlrLanguageServer.js";
 
@@ -24,7 +26,10 @@ console.error("antlr-ng language server: listening on stdio");
 
 GrammarLanguageService.initialize();
 
-const service = new GrammarLanguageService();
-AntlrLanguageServer.connect(service, process.stdin, process.stdout, (exitCode) => {
+const platform = new NodePlatformService();
+const service = new GrammarLanguageService(platform);
+const connection = createConnection(process.stdin, process.stdout);
+new AntlrLanguageServer(service, connection, platform, (exitCode) => {
     process.exit(exitCode);
 });
+connection.listen();

@@ -11,7 +11,5 @@
  */
 export { GrammarLanguageService } from "./language-service/GrammarLanguageService.js";
 export { AntlrLanguageServer } from "./language-service/lsp/AntlrLanguageServer.js";
-export { LspConnection } from "./language-service/lsp/LspConnection.js";
-export { LspError } from "./language-service/lsp/LspError.js";
 export type * from "./language-service/lsp/LspTypes.js";
 export type * from "./language-service/api/index.js";

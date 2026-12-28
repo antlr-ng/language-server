@@ -6,9 +6,12 @@
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { NodePlatformService } from "@antlr-ng/language-server-framework/node";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
+
+const platform = new NodePlatformService();
 
 describe("Grammar Formatting", () => {
     const grammarFile = "tests/backend/test-data/formatTest.g4";
@@ -26,7 +29,7 @@ describe("Grammar Formatting", () => {
     });
 
     beforeEach(async () => {
-        service = new GrammarLanguageService();
+        service = new GrammarLanguageService(platform);
         await service.initialize({ initializationOptions: { baseDir: process.cwd() } });
         uri = pathToFileURL(path.resolve(grammarFile)).toString();
         service.didOpen({ uri, languageId: "antlr", version: 1, text: source });

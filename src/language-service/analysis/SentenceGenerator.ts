@@ -3,18 +3,13 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
-import * as vm from "vm";
-import * as fs from "fs";
-
 import {
     ATNState, BlockStartState, CharStream, CommonTokenStream, DecisionState, IntervalSet, NotSetTransition,
     PlusBlockStartState, PredicateTransition, RuleStartState, RuleTransition, StarBlockStartState, StarLoopEntryState,
     Token, Transition, type IInterpreterData,
 } from "antlr4ng";
 
-import {
-    ISentenceGenerationOptions, IRuleMappings, PredicateFunction,
-} from "../api/types.js";
+import { ISentenceGenerationOptions, IRuleMappings, PredicateFunction } from "../api/types.js";
 
 import { PredicateLexerInterpreter } from "./PredicateLexerInterpreter.js";
 import { printableUnicodePoints, fullUnicodeSet } from "./unicode.js";
@@ -57,27 +52,18 @@ export class SentenceGenerator {
      * @param parserPredicates The parser predicate texts, indexed by their sempred index.
      * @param lexerData The lexer interpreter data for this grammar.
      * @param parserData The parser interpreter data for this grammar.
-     * @param actionFile The name of a file that allows executing predicates/actions.
+     * @param predicateFunction The function used to evaluate action-file predicates.
      */
     public constructor(
         lexerPredicates: string[],
         parserPredicates: string[],
         private lexerData: IInterpreterData,
         private parserData: IInterpreterData | undefined,
-        actionFile: string | undefined) {
+        predicateFunction: PredicateFunction | undefined) {
 
         this.lexerPredicates = lexerPredicates;
         this.parserPredicates = parserPredicates;
-
-        // Need to disable a number of linter checks in order to allow importing the action file.
-        if (actionFile) {
-            const code = fs.readFileSync(actionFile, { encoding: "utf-8" }) + `
-            const runPredicate = (predicate) => eval(predicate);
-            runPredicate;
-            `;
-
-            this.runPredicate = vm.runInNewContext(code) as PredicateFunction;
-        }
+        this.runPredicate = predicateFunction;
     }
 
     public static initialize(): void {
@@ -292,6 +278,7 @@ export class SentenceGenerator {
                     if (!(run instanceof BlockStartState)) {
                         throw new Error("Expected a block start state");
                     }
+
                     result += this.generateFromDecisionState(run, !this.inLexer);
                     run = run.endState!;
 
@@ -302,6 +289,7 @@ export class SentenceGenerator {
                     if (!(run instanceof PlusBlockStartState)) {
                         throw new Error("Expected a plus block start state");
                     }
+
                     const loopBack = run.loopBackState;
                     const count = this.getRandomLoopCount(true);
                     for (let i = 0; i < count; ++i) {
@@ -317,6 +305,7 @@ export class SentenceGenerator {
                     if (!(run instanceof StarLoopEntryState)) {
                         throw new Error("Expected a star loop entry state");
                     }
+
                     const slEntry = run;
                     const blockStart = this.blockStart(slEntry);
                     if (blockStart) {
@@ -325,6 +314,7 @@ export class SentenceGenerator {
                             result += this.generateFromDecisionState(blockStart, !this.inLexer);
                         }
                     }
+
                     run = this.loopEnd(slEntry) ?? stop;
 
                     break;
@@ -337,11 +327,13 @@ export class SentenceGenerator {
                             if (!(transition instanceof RuleTransition)) {
                                 throw new Error("Expected a rule transition");
                             }
+
                             run = transition.followState;
                             const ruleStart = transition.target;
                             if (!(ruleStart instanceof RuleStartState)) {
                                 throw new Error("Expected a rule start state");
                             }
+
                             const [text] = this.generateFromATNSequence(ruleStart, ruleStart.stopState!, !this.inLexer);
                             result += text;
 
@@ -361,6 +353,7 @@ export class SentenceGenerator {
                                 const state = this.lexerData.atn.ruleToStartState[ruleIndex]!;
                                 result += this.generateFromLexerRule(state, true);
                             }
+
                             run = transition.target;
 
                             break;
@@ -373,6 +366,7 @@ export class SentenceGenerator {
                             if (!(transition instanceof PredicateTransition)) {
                                 throw new Error("Expected a predicate transition");
                             }
+
                             blockedByPredicate = !this.sempred(run.ruleIndex, transition.predIndex);
                             run = blockedByPredicate ? stop : transition.target;
                             break;
@@ -395,6 +389,7 @@ export class SentenceGenerator {
                                     label = label.complement(Token.MIN_USER_TOKEN_TYPE,
                                         this.lexerData.atn.maxTokenType);
                                 }
+
                                 if (label && label.maxElement > -1) {
                                     const randomIndex = Math.floor(Math.random() * label.length);
                                     const token = this.getIntervalElement(label, randomIndex);
@@ -435,6 +430,7 @@ export class SentenceGenerator {
                                     }
                                 }
                             }
+
                             run = transition.target;
 
                             break;
@@ -542,6 +538,7 @@ export class SentenceGenerator {
                     if (!(state instanceof BlockStartState)) {
                         throw new Error("Unhandled state type in sentence generator");
                     }
+
                     endState = state.endState!;
                     break;
                 }
@@ -550,6 +547,7 @@ export class SentenceGenerator {
                     if (!(state instanceof PlusBlockStartState)) {
                         throw new Error("Unhandled state type in sentence generator");
                     }
+
                     endState = state.loopBackState;
                     break;
                 }
@@ -602,6 +600,7 @@ export class SentenceGenerator {
             if (randomValue < 0) {
                 return randomIndex;
             }
+
             ++randomIndex;
         }
 
@@ -650,6 +649,7 @@ export class SentenceGenerator {
             if (index < runningIndex + intervalSize) {
                 return interval.start + index - runningIndex;
             }
+
             runningIndex += intervalSize;
         }
 
@@ -672,6 +672,7 @@ export class SentenceGenerator {
         if (forPlusLoop && min === 0) {
             min = 1;
         }
+
         const max = this.inLexer ? this.maxLexerIterations : this.maxParserIterations;
 
         return Math.floor(Math.random() * (max - min + 1) + min);

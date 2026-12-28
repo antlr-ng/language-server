@@ -3,10 +3,8 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
-import * as path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-
 import { ParserRuleContext } from "antlr4ng";
+import type { IPlatformService } from "@antlr-ng/language-server-framework";
 
 import type {
     ICombineGrammarRequest, IExtractRulesToGrammarRequest, IRefactoringResult, ISplitGrammarRequest, ITextEdit,
@@ -199,12 +197,14 @@ export class GrammarCompositionRefactoring {
             return { reason: nameError };
         }
 
-        const directory = path.dirname(fileURLToPath(context.uri));
+        const directory = context.platform.dirname(context.platform.uriToFilePath(context.uri));
         const reservedNames = new Set<string>();
-        lexerName = GrammarCompositionRefactoring.uniqueGrammarName(lexerName, directory, loader, reservedNames);
-        parserName = GrammarCompositionRefactoring.uniqueGrammarName(parserName, directory, loader, reservedNames);
-        const lexerUri = pathToFileURL(path.join(directory, `${lexerName}.g4`)).toString();
-        const parserUri = pathToFileURL(path.join(directory, `${parserName}.g4`)).toString();
+        lexerName = GrammarCompositionRefactoring.uniqueGrammarName(lexerName, directory, loader, reservedNames,
+            context.platform);
+        parserName = GrammarCompositionRefactoring.uniqueGrammarName(parserName, directory, loader, reservedNames,
+            context.platform);
+        const lexerUri = context.platform.filePathToUri(context.platform.join(directory, `${lexerName}.g4`));
+        const parserUri = context.platform.filePathToUri(context.platform.join(directory, `${parserName}.g4`));
 
         const parts = GrammarCompositionRefactoring.splitLiteralParts(context, sections, request);
         if (parts.reason) {
@@ -386,7 +386,7 @@ export class GrammarCompositionRefactoring {
         if (request.parserUri !== undefined) {
             const parserText = loader.read(request.parserUri);
             const parsed = parserText !== undefined
-                ? GrammarCompositionRefactoring.parseGrammar(request.parserUri, parserText)
+                ? GrammarCompositionRefactoring.parseGrammar(request.parserUri, parserText, context.platform)
                 : undefined;
             if (!parsed) {
                 return { reason: "The parser grammar could not be read." };
@@ -407,7 +407,7 @@ export class GrammarCompositionRefactoring {
         if (request.lexerUri !== undefined) {
             const lexerText = loader.read(request.lexerUri);
             const parsed = lexerText !== undefined
-                ? GrammarCompositionRefactoring.parseGrammar(request.lexerUri, lexerText)
+                ? GrammarCompositionRefactoring.parseGrammar(request.lexerUri, lexerText, context.platform)
                 : undefined;
             if (!parsed) {
                 return { reason: "The lexer grammar could not be read." };
@@ -429,7 +429,7 @@ export class GrammarCompositionRefactoring {
 
             const lexerText = loader.read(lexerUri);
             const parsed = lexerText !== undefined
-                ? GrammarCompositionRefactoring.parseGrammar(lexerUri, lexerText)
+                ? GrammarCompositionRefactoring.parseGrammar(lexerUri, lexerText, context.platform)
                 : undefined;
             if (!parsed) {
                 return { reason: `The lexer grammar '${vocabName}' could not be read.` };
@@ -461,9 +461,9 @@ export class GrammarCompositionRefactoring {
             return { reason: `'${baseCombinedName}' is not a valid grammar name.` };
         }
 
-        const parserDirectory = path.dirname(fileURLToPath(parserContext.uri));
+        const parserDirectory = parserContext.platform.dirname(parserContext.platform.uriToFilePath(parserContext.uri));
         const combinedName = GrammarCompositionRefactoring.uniqueGrammarName(baseCombinedName, parserDirectory,
-            loader, new Set<string>());
+            loader, new Set<string>(), parserContext.platform);
 
         const mergedOptions = GrammarCompositionRefactoring.mergeOptions(parser.options, lexer.options);
         if (mergedOptions.reason) {
@@ -544,7 +544,8 @@ export class GrammarCompositionRefactoring {
             ...parserRuleParts,
         ];
         const combinedText = GrammarCompositionRefactoring.assembleRaw(parts);
-        const outputUri = pathToFileURL(path.join(parserDirectory, `${combinedName}.g4`)).toString();
+        const outputUri = parserContext.platform.filePathToUri(
+            parserContext.platform.join(parserDirectory, `${combinedName}.g4`));
         const edit: IWorkspaceEdit = {
             changes: {},
             creates: {
@@ -892,8 +893,8 @@ export class GrammarCompositionRefactoring {
             return { reason: `A combined grammar cannot import '${grammarName}' because the name clashes.` };
         }
 
-        const directory = path.dirname(fileURLToPath(context.uri));
-        const targetUri = pathToFileURL(path.join(directory, `${grammarName}.g4`)).toString();
+        const directory = context.platform.dirname(context.platform.uriToFilePath(context.uri));
+        const targetUri = context.platform.filePathToUri(context.platform.join(directory, `${grammarName}.g4`));
         if (loader?.exists(targetUri)) {
             return { reason: `A file named '${grammarName}.g4' already exists.` };
         }
@@ -995,12 +996,13 @@ export class GrammarCompositionRefactoring {
         return { edit };
     }
 
-    private static parseGrammar(uri: string, text: string): IRefactoringContext | undefined {
+    private static parseGrammar(uri: string, text: string,
+        platform: IPlatformService): IRefactoringContext | undefined {
         try {
             const syntax = new GrammarSyntaxParser();
             syntax.setText(text);
 
-            return { uri, text, syntax, tree: syntax.parse() };
+            return { uri, text, syntax, tree: syntax.parse(), platform };
         } catch {
             return undefined;
         }
@@ -1200,6 +1202,7 @@ export class GrammarCompositionRefactoring {
                 }
             }
         }
+
         sections.headerRaw = leadingTexts.length > 0 ? leadingTexts[0] : text;
 
         let commentsForAttachment = comments;
@@ -1652,7 +1655,7 @@ export class GrammarCompositionRefactoring {
     }
 
     private static uniqueGrammarName(base: string, directory: string, loader: IRefactoringFileLoader | undefined,
-        reserved: Set<string>): string {
+        reserved: Set<string>, platform: IPlatformService): string {
         const conflicts = (candidate: string): boolean => {
             if (reserved.has(candidate.toLowerCase())) {
                 return true;
@@ -1662,7 +1665,7 @@ export class GrammarCompositionRefactoring {
                 return false;
             }
 
-            const uri = pathToFileURL(path.join(directory, `${candidate}.g4`)).toString();
+            const uri = platform.filePathToUri(platform.join(directory, `${candidate}.g4`));
 
             return loader.exists(uri);
         };
@@ -1953,7 +1956,8 @@ export class GrammarCompositionRefactoring {
                     return `Cannot read imported grammar '${reference.display}'.`;
                 }
 
-                const targetContext = GrammarCompositionRefactoring.parseGrammar(targetUri, targetText);
+                const targetContext = GrammarCompositionRefactoring.parseGrammar(targetUri, targetText,
+                    root.platform);
                 if (!targetContext) {
                     return `The imported grammar '${reference.display}' could not be parsed.`;
                 }

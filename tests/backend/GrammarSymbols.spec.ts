@@ -7,12 +7,13 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { NodePlatformService } from "@antlr-ng/language-server-framework/node";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import {
-    CodeActionType, SymbolKind, type ISymbolInfo,
-} from "../../src/language-service/api/index.js";
+import { CodeActionType, SymbolKind, type ISymbolInfo } from "../../src/language-service/api/index.js";
 import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
+
+const platform = new NodePlatformService();
 
 describe("Grammar symbol model", () => {
     const parserGrammar = "tests/backend/test-data/TParser.g4";
@@ -38,7 +39,7 @@ describe("Grammar symbol model", () => {
     });
 
     beforeEach(async () => {
-        service = new GrammarLanguageService();
+        service = new GrammarLanguageService(platform);
         await service.initialize({ initializationOptions: { baseDir: process.cwd() } });
     });
 

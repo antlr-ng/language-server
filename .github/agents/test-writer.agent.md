@@ -36,7 +36,8 @@ grammar, fixture or source code instead.
   `import { describe, expect, it } from "vitest";` (and `beforeAll`, `afterEach`, `expect`, … as needed), like the
   existing specs.
 - Import source from the same package with a relative path and `.js` extension, for example
-  `import { LspConnection } from "../src/lsp/LspConnection.js";`. Import other packages by package name.
+  `import { GrammarLanguageService } from "../src/language-service/GrammarLanguageService.js";`. Import other
+  packages by package name.
 - Use `import type` for type-only imports and follow the existing file header, 4-space indentation and double-quote
   style.
 - `vitest.config.ts` sets `isolate: false`; modules and static state are shared between spec files. Reset state in
@@ -44,8 +45,8 @@ grammar, fixture or source code instead.
 - Use paths relative to the repository root; tests run from the repository root. Reuse existing test helpers and
   fixture grammars instead of inventing new infrastructure.
 - Tests must not import `vscode` and must not start VS Code, an editor or an external language-server client. Test
-  standard LSP mapping with an in-memory `ILspMessageConnection`; use Node streams (`PassThrough`) only for transport
-  framing round trips.
+  standard LSP mapping with an in-memory framework `Connection` test double (see `AntlrLanguageServer.spec.ts`) or the
+  framework `LspTestHarness`; use Node streams (`PassThrough`) only for transport framing round trips.
 
 ## Isolation and cleanup
 

@@ -3,9 +3,8 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
-import * as path from "node:path";
-
 import { GrammarAST, type Grammar, type Rule } from "@antlr-ng/antlr-ng";
+import type { IPlatformService } from "@antlr-ng/language-server-framework";
 
 import {
     GrammarType, SymbolKind, type IDefinition, type ILeftRecursionPredicate, type IRange, type IRuleInfo,
@@ -19,12 +18,14 @@ export class GrammarModelBuilder {
     /**
      * @param grammars All grammars returned by an antlr-ng analysis run.
      * @param baseDir The base folder for resolving relative grammar file names.
+     * @param platform The platform service used for path operations.
      *
      * @returns The grammar models keyed by normalized grammar file name.
      */
-    public static build(grammars: Grammar[], baseDir: string): Map<string, IGrammarModel> {
+    public static build(grammars: Grammar[], baseDir: string,
+        platform: IPlatformService): Map<string, IGrammarModel> {
         const models = new Map<string, IGrammarModel>();
-        const mainGrammars = GrammarModelBuilder.mainGrammars(grammars, baseDir);
+        const mainGrammars = GrammarModelBuilder.mainGrammars(grammars, baseDir, platform);
         const byName = new Map<string, Grammar>();
         for (const grammar of mainGrammars.values()) {
             byName.set(grammar.name, grammar);
@@ -32,7 +33,7 @@ export class GrammarModelBuilder {
 
         for (const [fileName, grammar] of mainGrammars) {
             const parserGrammar = grammar.isLexer() ? undefined : grammar;
-            const lexerGrammar = GrammarModelBuilder.lexerGrammar(grammar, byName);
+            const lexerGrammar = GrammarModelBuilder.lexerGrammar(grammar, byName, platform);
             const ownLexer = lexerGrammar !== undefined
                 && (lexerGrammar === grammar || lexerGrammar === grammar.implicitLexer)
                 ? lexerGrammar
@@ -53,7 +54,7 @@ export class GrammarModelBuilder {
                 type: GrammarModelBuilder.grammarType(grammar),
                 name: grammar.name,
                 imports: GrammarModelBuilder.imports(grammar),
-                dependencyFiles: GrammarModelBuilder.dependencyFiles(grammar, lexerGrammar, baseDir),
+                dependencyFiles: GrammarModelBuilder.dependencyFiles(grammar, lexerGrammar, baseDir, platform),
                 rules: GrammarModelBuilder.rules(parserGrammar, ownLexer),
                 tokens: GrammarModelBuilder.tokens(ownLexer, vocabulary),
                 channels: [...(ownLexer ? lexerData?.data.channels ?? [] : [])],
@@ -70,6 +71,7 @@ export class GrammarModelBuilder {
             if (lexerData) {
                 model.lexer = lexerData;
             }
+
             if (parserData) {
                 model.parser = parserData;
             }
@@ -96,6 +98,7 @@ export class GrammarModelBuilder {
                 // Empty action blocks have no code to show and no meaningful navigation target.
                 return;
             }
+
             if (kind === SymbolKind.ParserPredicate || kind === SymbolKind.LexerPredicate) {
                 if (description.endsWith("?")) {
                     description = description.substring(0, description.length - 1);
@@ -111,12 +114,14 @@ export class GrammarModelBuilder {
             if (definition) {
                 action.definition = definition;
             }
+
             actions.push(action);
         };
 
         for (const [name, ast] of grammar.namedActions) {
             add(SymbolKind.GlobalNamedAction, name, ast);
         }
+
         if (lexerGrammar && lexerGrammar !== grammar) {
             for (const [name, ast] of lexerGrammar.namedActions) {
                 add(SymbolKind.GlobalNamedAction, name, ast);
@@ -128,6 +133,7 @@ export class GrammarModelBuilder {
                 for (const ast of rule.namedActions.values()) {
                     add(SymbolKind.LocalNamedAction, rule.name, ast);
                 }
+
                 for (const ast of GrammarModelBuilder.blockActions(rule)) {
                     if (ast.astType === "PredAST") {
                         add(SymbolKind.ParserPredicate, "", ast);
@@ -143,6 +149,7 @@ export class GrammarModelBuilder {
                 for (const ast of rule.namedActions.values()) {
                     add(SymbolKind.LocalNamedAction, rule.name, ast);
                 }
+
                 for (const ast of GrammarModelBuilder.blockActions(rule)) {
                     if (ast.astType === "PredAST") {
                         add(SymbolKind.LexerPredicate, "", ast);
@@ -322,11 +329,11 @@ export class GrammarModelBuilder {
         };
     }
 
-    private static dependencyFiles(grammar: Grammar, lexerGrammar: Grammar | undefined,
-        baseDir: string): string[] {
+    private static dependencyFiles(grammar: Grammar, lexerGrammar: Grammar | undefined, baseDir: string,
+        platform: IPlatformService): string[] {
         const files = new Set<string>();
         const add = (candidate: Grammar): void => {
-            files.add(path.resolve(baseDir, candidate.fileName));
+            files.add(platform.resolve(baseDir, candidate.fileName));
         };
 
         for (const imported of grammar.getAllImportedGrammars()) {
@@ -344,9 +351,11 @@ export class GrammarModelBuilder {
         if (grammar.isCombined()) {
             return GrammarType.Combined;
         }
+
         if (grammar.isLexer()) {
             return GrammarType.Lexer;
         }
+
         if (grammar.isParser()) {
             return GrammarType.Parser;
         }
@@ -386,10 +395,12 @@ export class GrammarModelBuilder {
         }
     }
 
-    private static lexerGrammar(grammar: Grammar, byName: Map<string, Grammar>): Grammar | undefined {
+    private static lexerGrammar(grammar: Grammar, byName: Map<string, Grammar>,
+        platform: IPlatformService): Grammar | undefined {
         if (grammar.isLexer()) {
             return grammar;
         }
+
         if (grammar.isCombined()) {
             return grammar.implicitLexer;
         }
@@ -398,6 +409,7 @@ export class GrammarModelBuilder {
             if (imported.isLexer()) {
                 return imported;
             }
+
             if (imported.isCombined() && imported.implicitLexer) {
                 return imported.implicitLexer;
             }
@@ -405,11 +417,12 @@ export class GrammarModelBuilder {
 
         const tokenVocab = grammar.getOptionString("tokenVocab");
         if (tokenVocab) {
-            const vocabName = path.basename(tokenVocab.replaceAll("\\", "/"));
+            const vocabName = platform.basename(tokenVocab.replaceAll("\\", "/"));
             const candidate = byName.get(vocabName);
             if (candidate?.isLexer()) {
                 return candidate;
             }
+
             if (candidate?.isCombined()) {
                 return candidate.implicitLexer;
             }
@@ -418,7 +431,8 @@ export class GrammarModelBuilder {
         return undefined;
     }
 
-    private static mainGrammars(grammars: Grammar[], baseDir: string): Map<string, Grammar> {
+    private static mainGrammars(grammars: Grammar[], baseDir: string,
+        platform: IPlatformService): Map<string, Grammar> {
         const result = new Map<string, Grammar>();
         for (const grammar of grammars) {
             // Implicit lexer grammars share the file name of their combined grammar.
@@ -426,7 +440,7 @@ export class GrammarModelBuilder {
                 continue;
             }
 
-            const fileName = path.resolve(baseDir, grammar.fileName);
+            const fileName = platform.resolve(baseDir, grammar.fileName);
             if (!result.has(fileName)) {
                 result.set(fileName, grammar);
             }
@@ -454,6 +468,7 @@ export class GrammarModelBuilder {
             if (text.endsWith("?")) {
                 text = text.substring(0, text.length - 1);
             }
+
             texts[index] = text;
         }
 
@@ -476,6 +491,7 @@ export class GrammarModelBuilder {
                 if (definition) {
                     info.definition = definition;
                 }
+
                 rules.push(info);
             }
         }
@@ -494,13 +510,16 @@ export class GrammarModelBuilder {
                 if (fragment) {
                     info.fragment = true;
                 }
+
                 if (rule.mode !== undefined) {
                     info.mode = rule.mode;
                 }
+
                 const definition = GrammarModelBuilder.ruleDefinition(rule);
                 if (definition) {
                     info.definition = definition;
                 }
+
                 rules.push(info);
             }
         }
@@ -605,12 +624,14 @@ export class GrammarModelBuilder {
             if (!candidate) {
                 return;
             }
+
             for (const rule of candidate.rules.values()) {
                 for (let i = 1; i < rule.alt.length; ++i) {
                     const alt = rule.alt[i];
                     for (const name of alt.ruleRefs.keys()) {
                         referenced.add(name);
                     }
+
                     for (const name of alt.tokenRefs.keys()) {
                         referenced.add(name);
                     }
@@ -630,6 +651,7 @@ export class GrammarModelBuilder {
             if (!candidate) {
                 return;
             }
+
             for (const rule of candidate.rules.values()) {
                 if (!referenced.has(rule.name) && !seen.has(rule.name)) {
                     seen.add(rule.name);

@@ -1,49 +1,48 @@
 # Architecture
 
-The antlr-ng language server is a standalone Node.js process built on antlr-ng, antlr4ng, antlr4-c3 and
-antlr-format. It separates the LSP transport and lifecycle from the grammar service, the two-phase analysis pipeline
-and the grammar-specific feature modules.
+The antlr-ng language server is a standalone Node.js process built on antlr-ng, antlr4ng, antlr4-c3, antlr-format
+and [language-server-framework](https://github.com/antlr-ng/language-server-framework). It separates the LSP
+transport and lifecycle from the grammar service, the two-phase analysis pipeline and the grammar-specific feature
+modules.
 
 The repository split is recorded in
-[ADR 0002](./adr/0002-split-grammar-server-and-framework.md). Generic language-server infrastructure is intended to
-live in [antlr-ng/language-server-framework](https://github.com/antlr-ng/language-server-framework); the `.g4`
-grammar analysis, symbol model, refactorings, formatting and legacy conversion live in this repository. Several
-generic pieces (document store, event emitter, cancellation token, scheduler and LSP connection) are still local
-implementations while the migration to the framework is in progress.
+[ADR 0002](./adr/0002-split-grammar-server-and-framework.md). Generic language-server infrastructure lives in
+[antlr-ng/language-server-framework](https://github.com/antlr-ng/language-server-framework); the `.g4` grammar
+analysis, symbol model, refactorings, formatting, legacy conversion and grammar-specific LSP mappings live in this
+repository.
 
 ## Process and layers
 
 ```
 src/server.ts
-  └─ AntlrLanguageServer (LSP adapter, lifecycle, request/notification mapping)
-       ├─ LspConnection (Content-Length framing, cancellation, JSON-RPC errors)
-       └─ GrammarLanguageService (host-neutral grammar operations)
-            ├─ DocumentStore / workspace resolution
-            ├─ diagnostics + model AnalysisScheduler
-            ├─ AntlrNgAnalyzer (antlr-ng Tool.analyze()) -> GrammarModelBuilder
-            ├─ GrammarSyntaxParser + GrammarSyntaxFeatures
-            ├─ GrammarSymbolIndex / GrammarSymbolTable / GrammarSymbolListener / CompletionProvider
-            ├─ GrammarRefactorer (refactorings) + LegacyAntlrConverter
-            ├─ GrammarFormatter (antlr-format)
-            ├─ AnalysisInterpreter / SentenceGenerator / RailroadDiagramBuilder
-            └─ analysis models and DTOs
+  └─ createConnection + NodePlatformService (framework Node entry)
+       └─ AntlrLanguageServer (LSP adapter, lifecycle, request/notification mapping)
+            └─ GrammarLanguageService (host-neutral grammar operations, injected IPlatformService)
+                 ├─ framework DocumentStore / workspace resolution
+                 ├─ framework AnalysisScheduler (diagnostics + model phases)
+                 ├─ AntlrNgAnalyzer (antlr-ng Tool.analyze()) -> GrammarModelBuilder
+                 ├─ GrammarSyntaxParser + GrammarSyntaxFeatures
+                 ├─ GrammarSymbolIndex / GrammarSymbolTable / GrammarSymbolListener / CompletionProvider
+                 ├─ GrammarRefactorer (refactorings) + LegacyAntlrConverter
+                 ├─ GrammarFormatter (antlr-format)
+                 ├─ AnalysisInterpreter / SentenceGenerator / RailroadDiagramBuilder
+                 └─ analysis models and DTOs
 ```
 
 ### Entry point and LSP transport
 
-- [src/server.ts](../src/server.ts) is the process entry point. It initializes the sentence generator, creates one
-  `GrammarLanguageService`, and connects it to `process.stdin`/`process.stdout` through
-  `AntlrLanguageServer.connect`. It installs process handlers for uncaught exceptions and unhandled rejections and
-  reports them on stderr. The file starts with a Node shebang and is installed as the
-  `antlr-ng-language-server` binary.
+- [src/server.ts](../src/server.ts) is the process entry point. It initializes the sentence generator, creates a
+  `NodePlatformService`, one `GrammarLanguageService` and the official `vscode-languageserver` connection from the
+  framework Node entry, then starts the connection with `connection.listen()`. It installs process handlers for
+  uncaught exceptions and unhandled rejections and reports them on stderr. The file starts with a Node shebang and is
+  installed as the `antlr-ng-language-server` binary.
 - [AntlrLanguageServer](../src/language-service/lsp/AntlrLanguageServer.ts) owns the LSP state machine
-  (`uninitialized`, `initialized`, `shutdown`), validates request parameters, maps the service's DTOs to LSP
+  (`uninitialized`, `initialized`, `shutdown`), validates request parameters, maps the service's DTOs to official LSP
   structures, publishes diagnostics and `antlr/analysisChanged` notifications, registers watchers and parses
-  `initializationOptions` and settings.
-- [LspConnection](../src/language-service/lsp/LspConnection.ts) implements the LSP base protocol over Node streams.
-  It frames messages, parses headers, limits message size, dispatches requests/notifications, associates cancellation
-  tokens with request IDs and translates failures into JSON-RPC errors. The adapter talks to the service only through
-  `IAntlrLanguageService`.
+  `initializationOptions` and settings. It talks to the service only through `IAntlrLanguageService`.
+- Transport, message framing, JSON-RPC errors, request cancellation and lifecycle plumbing come from the framework
+  (`vscode-languageserver` / `vscode-languageserver-protocol`). The adapter keeps only the `.g4` request handlers,
+  parameter validation and DTO mapping.
 
 ### Grammar service
 
@@ -63,16 +62,17 @@ Analysis is two-phase and debounced per document:
    files reachable from the target document through `import` and `tokenVocab` references with
    `GrammarSyntaxFeatures.grammarReferences`, resolving them with the same rules as document links. It passes the file
    list, `baseDir`, `libDir` (the import directory) and in-memory text for open documents to `AntlrNgAnalyzer`.
-   `AntlrNgAnalyzer` creates an antlr-ng `Tool` with a `NodeFileSystem` backed by those source overrides and calls
-   `Tool.analyze()`. antlr-ng issues are converted to `IDiagnostic` values grouped by normalized grammar file.
+   `AntlrNgAnalyzer` creates an antlr-ng `Tool` with the platform-provided file system (backed by those source
+   overrides) and calls `Tool.analyze()`. antlr-ng issues are converted to `IDiagnostic` values grouped by normalized
+   grammar file.
 2. **Deferred model phase** (`modelDebounce`, default 300 ms). `GrammarModelBuilder` derives the grammar model from
    the processed grammars: grammar metadata, imports and dependency files, rules, tokens, channels, modes, actions,
    left-recursion predicates, vocabulary data, unreferenced rules and the lexer/parser interpreter data.
 
-`AnalysisScheduler` cancels pending and in-flight work for a document when a newer job is scheduled, checks
-cancellation at file and step boundaries, and publishes results only when the document version still matches the
-latest job. Closing a document removes its cached analyses; changing `importDir` clears caches and reschedules open
-documents.
+The framework `AnalysisScheduler` cancels pending and in-flight work for a document when a newer job is scheduled,
+checks cancellation at file and step boundaries, and publishes results only when the document version still matches
+the latest job. Closing a document removes its cached analyses; changing `importDir` clears caches and reschedules
+open documents.
 
 After the diagnostics phase the server publishes `textDocument/publishDiagnostics` and an `antlr/analysisChanged`
 notification with `phase: "diagnostics"`. The model phase publishes another `antlr/analysisChanged` with
@@ -127,24 +127,26 @@ grammar metadata and interpreter-backed features.
   lexer and parser test input and sentence generation. `PredicateLexerInterpreter` and `PredicateParserInterpreter`
   evaluate predicates, `ATNGraphBuilder` produces ATN graph data, and `SentenceGenerator` generates sentences from
   interpreter data. The server never writes files or loads target code generators for these features.
-- **Workspace helpers** — `DocumentStore` holds open document text/version; `ls-utilities` provides text change and
-  position conversion helpers; the service resolves workspace folders and import directories as described in
+- **Workspace helpers** — the framework `DocumentStore` holds open document text/version and `TextUtilities` provides
+  text change and position conversion helpers. Path, file-system and URI services are injected through
+  `IPlatformService`; the service resolves workspace folders and import directories as described in
   [configuration.md](./configuration.md).
 
-## Boundaries and planned migration
+## Boundaries
 
-- There is no `vscode` or VS Code API import in this repository. The LSP adapter is built on Node streams and local
-  LSP types.
+- There is no `vscode` or VS Code API import in this repository. The LSP adapter is built on the official
+  `vscode-languageserver` connection API from the framework; generic server infrastructure comes from
+  [language-server-framework](https://github.com/antlr-ng/language-server-framework).
+- Core modules are host-neutral: they do not import Node.js built-ins or Node-only packages. Node.js services
+  (`NodePlatformService`, stdio connection creation) live in the Node entry point and are injected at startup.
 - The public API DTOs are plain JSON-serializable values. Antlr-ng/antlr4ng objects (grammars, parse trees, ATNs,
   interpreter data) never cross the API boundary.
-- Standard features use standard LSP requests and notifications. Grammar-only data uses `antlr/*` requests. Edits use
-  standard `WorkspaceEdit` `documentChanges`.
+- Standard features use standard LSP requests and notifications and official protocol types. Grammar-only data uses
+  `antlr/*` requests and the grammar-specific parameter/result types in
+  [LspTypes.ts](../src/language-service/lsp/LspTypes.ts). Edits use standard `WorkspaceEdit` `documentChanges`.
 - Target code generation, debugging (DAP), tree views, webviews and other editor UI remain outside the server.
-- The generic infrastructure still in this repository (document store, event emitter, cancellation token, analysis
-  scheduler, LSP transport, local LSP types and some workspace utilities) is planned to move to
-  [language-server-framework](https://github.com/antlr-ng/language-server-framework), and the core modules still use
-  Node `fs`/`path` imports today. The `.g4`-specific analysis, model, symbol, refactoring, formatting and conversion
-  code stays here; the split is tracked in [antlr-ng/language-server#3](https://github.com/antlr-ng/language-server/issues/3).
+- `.g4`-specific analysis, model, symbol, refactoring, formatting, conversion and request mapping stay in this
+  repository; generic infrastructure stays in the framework.
 
 ## Decisions
 

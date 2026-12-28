@@ -54,6 +54,7 @@
     },
     "devDependencies": {
         "@antlr-ng/antlr-ng": "2.1.0",
+        "@antlr-ng/language-server-framework": "1.1.0",
         "@eslint/js": "10.0.1",
         "@stylistic/eslint-plugin": "6.1.0",
         "@types/node": "26.6.12",

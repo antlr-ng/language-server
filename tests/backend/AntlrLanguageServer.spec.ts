@@ -8,32 +8,43 @@ import * as path from "node:path";
 import { PassThrough } from "node:stream";
 import { pathToFileURL } from "node:url";
 
-import { describe, expect, it, vi } from "vitest";
+import {
+    CancellationToken, CancellationTokenSource, CompletionItemKind as LspCompletionItemKind, Emitter,
+    ResponseError as LspError, SymbolKind as LspSymbolKind, TextDocumentSyncKind as LspTextDocumentSyncKind,
+    type CancellationToken as ICancellationToken, type CompletionItem as LspCompletionItem,
+    type DocumentLink as LspDocumentLink, type DocumentSymbol as LspDocumentSymbol,
+    type FoldingRange as LspFoldingRange, type InitializeResult as LspInitializeResult,
+    type Location as LspLocation, type ResponseMessage as LspResponseMessage,
+    type SelectionRange as LspSelectionRange, type WorkspaceSymbol as LspWorkspaceSymbol,
+} from "@antlr-ng/language-server-framework";
+import {
+    createConnection as createLspConnection, LspTestHarness, NodePlatformService, StreamMessageReader,
+    StreamMessageWriter, type Connection,
+} from "@antlr-ng/language-server-framework/node";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
     CodeActionKind, CodeActionType, DiagnosticSeverity, DiagnosticTag, FileChangeType, GrammarType,
-    IAnalysisChangedEvent, ICancellationToken, ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IGrammarInfo,
+    IAnalysisChangedEvent, ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IGrammarInfo,
     IRailroadDiagramResult, IRange, ISentenceGenerationOptions, ISymbolInfo, ITextEdit, IWorkspaceEdit, SymbolKind,
     type IAntlrLanguageService,
 } from "../../src/language-service/api/index.js";
 import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
 import { AntlrLanguageServer } from "../../src/language-service/lsp/AntlrLanguageServer.js";
-import { LspError } from "../../src/language-service/lsp/LspError.js";
-import {
-    LspCompletionItemKind, LspSymbolKind, LspTextDocumentSyncKind, type ILspMessageConnection, type LspCompletionItem,
-    type LspDocumentLink, type LspDocumentSymbol, type LspFoldingRange, type LspInitializeResult, type LspLocation,
-    type LspNotificationHandler, type LspRequestHandler, type LspResponseMessage, type LspSelectionRange,
-    type LspWorkspaceSymbol,
-} from "../../src/language-service/lsp/LspTypes.js";
-import { CancellationToken } from "../../src/language-service/workspace/CancellationToken.js";
-import { EventEmitter } from "../../src/language-service/workspace/EventEmitter.js";
 
-interface ITestConnection extends ILspMessageConnection {
+type LspRequestHandler = (params: unknown, token: ICancellationToken) => unknown;
+type LspNotificationHandler = (params?: unknown) => void | Promise<void>;
+
+interface ITestConnection {
+    server: Connection;
     notifications: Array<{ method: string; params?: unknown; }>;
     clientRequests: Array<{ method: string; params?: unknown; }>;
     request(method: string, params?: unknown, token?: ICancellationToken): Promise<unknown>;
     notify(method: string, params?: unknown): unknown;
+    dispose(): void;
 }
+
+const platform = new NodePlatformService();
 
 const resolved = <T>(value: T): Promise<T> => {
     return Promise.resolve(value);
@@ -120,35 +131,66 @@ const snapshot = {
     },
 };
 
-const defaultToken = new CancellationToken();
+const defaultToken = CancellationToken.None;
+const activeConnections: ITestConnection[] = [];
 
 const initialize = async (connection: ITestConnection): Promise<void> => {
     await connection.request("initialize", {});
 };
 
 const createConnection = (): ITestConnection => {
+    // Use a real framework connection object and replace its transport methods so handler registration, outgoing
+    // notifications and client requests can be observed synchronously without JSON-RPC framing.
+    const harness = new LspTestHarness();
     const requestHandlers = new Map<string, LspRequestHandler>();
     const notificationHandlers = new Map<string, LspNotificationHandler>();
     const notifications: Array<{ method: string; params?: unknown; }> = [];
     const clientRequests: Array<{ method: string; params?: unknown; }> = [];
 
-    return {
-        notifications,
-        clientRequests,
-        onRequest: (method, handler) => {
+    Object.defineProperty(harness.server, "onRequest", {
+        value: (method: string, handler: LspRequestHandler) => {
             requestHandlers.set(method, handler);
+
+            return {
+                dispose: () => {
+                    requestHandlers.delete(method);
+                },
+            };
         },
-        onNotification: (method, handler) => {
+    });
+
+    Object.defineProperty(harness.server, "onNotification", {
+        value: (method: string, handler: LspNotificationHandler) => {
             notificationHandlers.set(method, handler);
+
+            return {
+                dispose: () => {
+                    notificationHandlers.delete(method);
+                },
+            };
         },
-        sendNotification: (method, params) => {
+    });
+
+    Object.defineProperty(harness.server, "sendNotification", {
+        value: (method: string, params?: unknown) => {
             notifications.push(params === undefined ? { method } : { method, params });
+
+            return Promise.resolve();
         },
-        sendRequest: (method, params) => {
+    });
+
+    Object.defineProperty(harness.server, "sendRequest", {
+        value: (method: string, params?: unknown) => {
             clientRequests.push(params === undefined ? { method } : { method, params });
 
             return resolved(null);
         },
+    });
+
+    const connection: ITestConnection = {
+        server: harness.server,
+        notifications,
+        clientRequests,
         request: (method, params, token) => {
             const handler = requestHandlers.get(method);
             if (!handler) {
@@ -166,12 +208,32 @@ const createConnection = (): ITestConnection => {
 
             return handler?.(params);
         },
+        dispose: () => {
+            harness.dispose();
+        },
     };
+
+    activeConnections.push(connection);
+
+    return connection;
 };
 
+const createServer = (service: IAntlrLanguageService, connection: ITestConnection,
+    onExit?: (code: number) => void): AntlrLanguageServer => {
+    return new AntlrLanguageServer(service, connection.server, platform, onExit);
+};
+
+afterEach(() => {
+    for (const connection of activeConnections) {
+        connection.dispose();
+    }
+
+    activeConnections.length = 0;
+});
+
 const createService = () => {
-    const diagnosticsEmitter = new EventEmitter<IDiagnosticsChangedEvent>();
-    const analysisEmitter = new EventEmitter<IAnalysisChangedEvent>();
+    const diagnosticsEmitter = new Emitter<IDiagnosticsChangedEvent>();
+    const analysisEmitter = new Emitter<IAnalysisChangedEvent>();
     const service = {
         onDidChangeDiagnostics: diagnosticsEmitter.event,
         onDidChangeAnalysis: analysisEmitter.event,
@@ -394,7 +456,7 @@ describe("AntlrLanguageServer", () => {
         const connection = createConnection();
         const { service } = createService();
         const exitCodes: number[] = [];
-        const server = new AntlrLanguageServer(service, connection, (code) => {
+        const server = createServer(service, connection, (code) => {
             exitCodes.push(code);
         });
         const rootUri = pathToFileURL(process.cwd()).toString();
@@ -449,7 +511,7 @@ describe("AntlrLanguageServer", () => {
         } => {
             const variantConnection = createConnection();
             const { service: variantService } = createService();
-            new AntlrLanguageServer(variantService, variantConnection);
+            createServer(variantService, variantConnection);
 
             return { connection: variantConnection, service: variantService };
         };
@@ -538,10 +600,9 @@ describe("AntlrLanguageServer", () => {
         const connection = createConnection();
         const { service } = createService();
         const exitCodes: number[] = [];
-        const server = new AntlrLanguageServer(service, connection, (code) => {
+        const server = createServer(service, connection, (code) => {
             exitCodes.push(code);
         });
-
         await expect(connection.request("textDocument/documentSymbol", {
             textDocument: { uri },
         })).rejects.toMatchObject({ code: -32002 });
@@ -569,7 +630,7 @@ describe("AntlrLanguageServer", () => {
         const exitConnection = createConnection();
         const { service: exitService } = createService();
         const exitCodesWithoutShutdown: number[] = [];
-        const exitServer = new AntlrLanguageServer(exitService, exitConnection, (code) => {
+        const exitServer = createServer(exitService, exitConnection, (code) => {
             exitCodesWithoutShutdown.push(code);
         });
         await exitConnection.notify("exit");
@@ -585,7 +646,7 @@ describe("AntlrLanguageServer", () => {
         try {
             const connection = createConnection();
             const { service, diagnosticsEmitter } = createService();
-            const server = new AntlrLanguageServer(service, connection);
+            const server = createServer(service, connection);
 
             diagnosticsEmitter.fire({ uri, diagnostics: [diagnostic] });
             expect(connection.notifications).toEqual([]);
@@ -627,7 +688,7 @@ describe("AntlrLanguageServer", () => {
     it("Initializes workspace folders and registers file watchers when supported", async () => {
         const connection = createConnection();
         const { service } = createService();
-        const server = new AntlrLanguageServer(service, connection);
+        const server = createServer(service, connection);
         const folderA = "file:///workspace/a";
         const folderB = "file:///workspace/b";
 
@@ -673,14 +734,14 @@ describe("AntlrLanguageServer", () => {
 
         const plainConnection = createConnection();
         const { service: plainService } = createService();
-        const plainServer = new AntlrLanguageServer(plainService, plainConnection);
+        const plainServer = createServer(plainService, plainConnection);
         await plainConnection.request("initialize", {});
         await plainConnection.notify("initialized");
         expect(plainConnection.clientRequests).toEqual([]);
 
         const rootConnection = createConnection();
         const { service: rootService } = createService();
-        const rootServer = new AntlrLanguageServer(rootService, rootConnection);
+        const rootServer = createServer(rootService, rootConnection);
         const rootUri = "file:///workspace/root";
         await rootConnection.request("initialize", {
             rootUri,
@@ -717,7 +778,7 @@ describe("AntlrLanguageServer", () => {
     it("Maps didSave and watched file notifications", async () => {
         const connection = createConnection();
         const { service } = createService();
-        const server = new AntlrLanguageServer(service, connection);
+        const server = createServer(service, connection);
         await initialize(connection);
 
         await connection.notify("textDocument/didSave", {
@@ -743,7 +804,7 @@ describe("AntlrLanguageServer", () => {
     it("Maps standard navigation, completion, rename and formatting requests", async () => {
         const connection = createConnection();
         const { service } = createService();
-        const server = new AntlrLanguageServer(service, connection);
+        const server = createServer(service, connection);
         const position = { line: 2, character: 5 };
         await initialize(connection);
 
@@ -908,7 +969,7 @@ describe("AntlrLanguageServer", () => {
     it("Maps document links, folding ranges, selection ranges and workspace symbols", async () => {
         const connection = createConnection();
         const { service } = createService();
-        const server = new AntlrLanguageServer(service, connection);
+        const server = createServer(service, connection);
         await initialize(connection);
 
         const links = await connection.request("textDocument/documentLink", {
@@ -971,9 +1032,9 @@ describe("AntlrLanguageServer", () => {
     it("Maps diagnostic severities into LSP diagnostic reports", async () => {
         const connection = createConnection();
         const { service } = createService();
-        const server = new AntlrLanguageServer(service, connection);
+        const server = createServer(service, connection);
         await initialize(connection);
-        const token = new CancellationToken();
+        const token = new CancellationTokenSource().token;
         const diagnostics: IDiagnostic[] = [
             { range, severity: DiagnosticSeverity.Error, message: "error", source: "antlr-ng" },
             { range, severity: DiagnosticSeverity.Warning, message: "warning", source: "antlr-ng", code: "W" },
@@ -1025,7 +1086,7 @@ describe("AntlrLanguageServer", () => {
     it("Maps all grammar symbol kinds for document symbols and completion items", async () => {
         const connection = createConnection();
         const { service } = createService();
-        const server = new AntlrLanguageServer(service, connection);
+        const server = createServer(service, connection);
         await initialize(connection);
         const kinds = [
             SymbolKind.Unknown,
@@ -1168,7 +1229,7 @@ describe("AntlrLanguageServer", () => {
     it("Publishes diagnostics and analysis changes", async () => {
         const connection = createConnection();
         const { service, diagnosticsEmitter, analysisEmitter } = createService();
-        const server = new AntlrLanguageServer(service, connection);
+        const server = createServer(service, connection);
         await initialize(connection);
         connection.notifications.length = 0;
 
@@ -1210,9 +1271,9 @@ describe("AntlrLanguageServer", () => {
     it("Maps custom grammar and symbol requests", async () => {
         const connection = createConnection();
         const { service } = createService();
-        const server = new AntlrLanguageServer(service, connection);
+        const server = createServer(service, connection);
         const position = { line: 2, character: 5 };
-        const token = new CancellationToken();
+        const token = new CancellationTokenSource().token;
         await initialize(connection);
 
         expect(await connection.request("antlr/getGrammarInfo", { uri }, token)).toEqual(grammarInfo);
@@ -1289,7 +1350,7 @@ describe("AntlrLanguageServer", () => {
     it("Maps custom test and sentence requests", async () => {
         const connection = createConnection();
         const { service } = createService();
-        const server = new AntlrLanguageServer(service, connection);
+        const server = createServer(service, connection);
         await initialize(connection);
 
         expect(await connection.request("antlr/lexTestInput", {
@@ -1356,7 +1417,7 @@ describe("AntlrLanguageServer", () => {
         try {
             const connection = createConnection();
             const { service } = createService();
-            const server = new AntlrLanguageServer(service, connection);
+            const server = createServer(service, connection);
 
             await expect(connection.request("initialize", null)).rejects.toMatchObject({ code: -32602 });
             await initialize(connection);
@@ -1431,8 +1492,13 @@ describe("AntlrLanguageServer", () => {
         const input = new PassThrough();
         const output = new PassThrough();
         const messages = connectFrames(output);
-        const service = new GrammarLanguageService();
-        const server = AntlrLanguageServer.connect(service, input, output);
+        const service = new GrammarLanguageService(platform);
+        const connection = createLspConnection(
+            new StreamMessageReader(input),
+            new StreamMessageWriter(output),
+        );
+        const server = new AntlrLanguageServer(service, connection, platform);
+        connection.listen();
         const grammarFile = path.resolve("tests/backend/test-data/t.g4");
         const grammarUri = pathToFileURL(grammarFile).toString();
 
@@ -1499,13 +1565,14 @@ describe("AntlrLanguageServer", () => {
         ]));
 
         server.dispose();
+        connection.dispose();
         input.end();
     });
 
     it("Maps code actions and refactoring requests", async () => {
         const connection = createConnection();
         const { service } = createService();
-        new AntlrLanguageServer(service, connection);
+        createServer(service, connection);
         await initialize(connection);
 
         const actions = await connection.request("textDocument/codeAction", {

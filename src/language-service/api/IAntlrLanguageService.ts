@@ -4,13 +4,14 @@
  */
 
 import type {
-    CodeActionType, IAnalysisChangedEvent, IAnalysisSnapshot, IAntlrSettings, ICancellationToken, ICodeAction,
-    ICodeActionContext, ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IDocumentLink, IEvent, IFileEvent,
+    CancellationToken, CodeActionType, Event, IAnalysisChangedEvent, IAnalysisSnapshot, IAntlrSettings, ICodeAction,
+    ICodeActionContext, ICompletionItem, IDiagnostic, IDiagnosticsChangedEvent, IDocumentLink, IFileEvent,
     IFoldingRange, IFormattingOptions, IGrammarConversionOptions, IGrammarConversionResult, IGrammarInfo,
-    IImprovement, IInitializeParams, ILeftRecursionPredicate, ILexTestResult, ILocation, IParseTestResult, IPosition,
-    IPrecedenceTable, IRailroadDiagramOptions, IRailroadDiagramResult, IRefactoringRequest, IRefactoringResult,
-    IRuleAtPosition, IRange, ISelectionRange, ISentenceGenerationOptions, ISymbolInfo, ITextDocumentContentChange,
-    ITextDocumentIdentifier, ITextDocumentItem, ITextEdit, IVersionedTextDocumentIdentifier, IWorkspaceEdit,
+    IImprovement, IInitializeParams, ILeftRecursionPredicate, ILexTestResult, ILocation, IParseTestResult,
+    IPosition, IPrecedenceTable, IRailroadDiagramOptions, IRailroadDiagramResult, IRefactoringRequest,
+    IRefactoringResult, IRuleAtPosition, IRange, ISelectionRange, ISentenceGenerationOptions, ISymbolInfo,
+    ITextDocumentContentChange, ITextDocumentIdentifier, ITextDocumentItem, ITextEdit,
+    IVersionedTextDocumentIdentifier, IWorkspaceEdit,
 } from "./types.js";
 
 /**
@@ -31,13 +32,13 @@ export interface IAntlrLanguageService {
     didClose(document: ITextDocumentIdentifier): void;
     didChangeWatchedFiles(events: IFileEvent[]): void;
 
-    onDidChangeDiagnostics: IEvent<IDiagnosticsChangedEvent>;
-    onDidChangeAnalysis: IEvent<IAnalysisChangedEvent>;
+    onDidChangeDiagnostics: Event<IDiagnosticsChangedEvent>;
+    onDidChangeAnalysis: Event<IAnalysisChangedEvent>;
 
-    getDiagnostics(uri: string, token?: ICancellationToken): Promise<IDiagnostic[]>;
-    getGrammarInfo(uri: string, token?: ICancellationToken): Promise<IGrammarInfo>;
-    getDependencies(uri: string, token?: ICancellationToken): Promise<string[]>;
-    getAnalysisSnapshot(uri: string, token?: ICancellationToken): Promise<IAnalysisSnapshot>;
+    getDiagnostics(uri: string, token?: CancellationToken): Promise<IDiagnostic[]>;
+    getGrammarInfo(uri: string, token?: CancellationToken): Promise<IGrammarInfo>;
+    getDependencies(uri: string, token?: CancellationToken): Promise<string[]>;
+    getAnalysisSnapshot(uri: string, token?: CancellationToken): Promise<IAnalysisSnapshot>;
 
     /**
      * Returns an analysis snapshot based on a newly computed model for the current document version.
@@ -47,50 +48,50 @@ export interface IAntlrLanguageService {
      *
      * @returns The fresh analysis snapshot.
      */
-    getFreshAnalysisSnapshot(uri: string, token?: ICancellationToken): Promise<IAnalysisSnapshot>;
+    getFreshAnalysisSnapshot(uri: string, token?: CancellationToken): Promise<IAnalysisSnapshot>;
 
-    getDocumentSymbols(uri: string, token?: ICancellationToken): Promise<ISymbolInfo[]>;
-    getDocumentLinks(uri: string, token?: ICancellationToken): Promise<IDocumentLink[]>;
-    getFoldingRanges(uri: string, token?: ICancellationToken): Promise<IFoldingRange[]>;
+    getDocumentSymbols(uri: string, token?: CancellationToken): Promise<ISymbolInfo[]>;
+    getDocumentLinks(uri: string, token?: CancellationToken): Promise<IDocumentLink[]>;
+    getFoldingRanges(uri: string, token?: CancellationToken): Promise<IFoldingRange[]>;
     getSelectionRanges(uri: string, positions: IPosition[],
-        token?: ICancellationToken): Promise<ISelectionRange[]>;
-    getWorkspaceSymbols(query: string, token?: ICancellationToken): Promise<ISymbolInfo[]>;
-    getSymbolInfo(uri: string, symbolName: string, token?: ICancellationToken): Promise<ISymbolInfo | undefined>;
+        token?: CancellationToken): Promise<ISelectionRange[]>;
+    getWorkspaceSymbols(query: string, token?: CancellationToken): Promise<ISymbolInfo[]>;
+    getSymbolInfo(uri: string, symbolName: string, token?: CancellationToken): Promise<ISymbolInfo | undefined>;
     getSymbolAtPosition(uri: string, position: IPosition,
-        token?: ICancellationToken): Promise<ISymbolInfo | undefined>;
+        token?: CancellationToken): Promise<ISymbolInfo | undefined>;
     getEnclosingSymbol(uri: string, position: IPosition, ruleScope: boolean,
-        token?: ICancellationToken): Promise<ISymbolInfo | undefined>;
-    getDefinition(uri: string, position: IPosition, token?: ICancellationToken): Promise<ILocation | undefined>;
-    getReferences(uri: string, position: IPosition, token?: ICancellationToken): Promise<ILocation[]>;
+        token?: CancellationToken): Promise<ISymbolInfo | undefined>;
+    getDefinition(uri: string, position: IPosition, token?: CancellationToken): Promise<ILocation | undefined>;
+    getReferences(uri: string, position: IPosition, token?: CancellationToken): Promise<ILocation[]>;
     getSymbolOccurrences(uri: string, symbolName: string,
-        token?: ICancellationToken): Promise<ISymbolInfo[]>;
-    getReferenceCount(uri: string, symbolName: string, token?: ICancellationToken): Promise<number>;
-    getCompletion(uri: string, position: IPosition, token?: ICancellationToken): Promise<ICompletionItem[]>;
+        token?: CancellationToken): Promise<ISymbolInfo[]>;
+    getReferenceCount(uri: string, symbolName: string, token?: CancellationToken): Promise<number>;
+    getCompletion(uri: string, position: IPosition, token?: CancellationToken): Promise<ICompletionItem[]>;
     getRenameEdits(uri: string, position: IPosition, newName: string,
-        token?: ICancellationToken): Promise<IWorkspaceEdit | undefined>;
+        token?: CancellationToken): Promise<IWorkspaceEdit | undefined>;
     getCodeActions(uri: string, range: IRange, context?: ICodeActionContext,
-        token?: ICancellationToken): Promise<ICodeAction[]>;
+        token?: CancellationToken): Promise<ICodeAction[]>;
     getRefactoringEdits(uri: string, request: IRefactoringRequest,
-        token?: ICancellationToken): Promise<IRefactoringResult>;
+        token?: CancellationToken): Promise<IRefactoringResult>;
     convertLegacyGrammar(uri: string, options?: IGrammarConversionOptions,
-        token?: ICancellationToken): Promise<IGrammarConversionResult>;
-    getImprovements(uri: string, token?: ICancellationToken): Promise<IImprovement[]>;
-    getLeftRecursionPredicates(uri: string, token?: ICancellationToken): Promise<ILeftRecursionPredicate[]>;
+        token?: CancellationToken): Promise<IGrammarConversionResult>;
+    getImprovements(uri: string, token?: CancellationToken): Promise<IImprovement[]>;
+    getLeftRecursionPredicates(uri: string, token?: CancellationToken): Promise<ILeftRecursionPredicate[]>;
     getPrecedenceTable(uri: string, position: IPosition,
-        token?: ICancellationToken): Promise<IPrecedenceTable | undefined>;
+        token?: CancellationToken): Promise<IPrecedenceTable | undefined>;
     formatDocument(uri: string, options: IFormattingOptions, range?: IRange,
-        token?: ICancellationToken): Promise<ITextEdit[]>;
+        token?: CancellationToken): Promise<ITextEdit[]>;
     getRuleAtPosition(uri: string, position: IPosition,
-        token?: ICancellationToken): Promise<IRuleAtPosition | undefined>;
+        token?: CancellationToken): Promise<IRuleAtPosition | undefined>;
 
     getRailroadDiagram(uri: string, rule: string, options: IRailroadDiagramOptions,
-        token?: ICancellationToken): Promise<IRailroadDiagramResult>;
-    getActions(uri: string, type?: CodeActionType, token?: ICancellationToken): Promise<ISymbolInfo[]>;
+        token?: CancellationToken): Promise<IRailroadDiagramResult>;
+    getActions(uri: string, type?: CodeActionType, token?: CancellationToken): Promise<ISymbolInfo[]>;
 
     lexTestInput(uri: string, input: string, actionFile?: string,
-        token?: ICancellationToken): Promise<ILexTestResult>;
+        token?: CancellationToken): Promise<ILexTestResult>;
     parseTestInput(uri: string, input: string, startRule: string, actionFile?: string,
-        token?: ICancellationToken): Promise<IParseTestResult>;
+        token?: CancellationToken): Promise<IParseTestResult>;
     generateSentences(uri: string, rule: string, options: ISentenceGenerationOptions,
-        token?: ICancellationToken): AsyncIterable<string>;
+        token?: CancellationToken): AsyncIterable<string>;
 }

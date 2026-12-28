@@ -7,15 +7,17 @@ import * as fs from "fs";
 import * as path from "path";
 import { pathToFileURL } from "node:url";
 
+import { AnalysisScheduler, CancellationTokenSource } from "@antlr-ng/language-server-framework";
+import { NodePlatformService } from "@antlr-ng/language-server-framework/node";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ATNGraphBuilder } from "../../src/language-service/analysis/ATNGraphBuilder.js";
-import { AnalysisScheduler } from "../../src/language-service/analysis/AnalysisScheduler.js";
 import {
     CodeActionType, DiagnosticSeverity, GrammarType, IAnalysisChangedEvent, IDiagnosticsChangedEvent, SymbolKind,
 } from "../../src/language-service/api/index.js";
 import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
-import { CancellationToken } from "../../src/language-service/workspace/CancellationToken.js";
+
+const platform = new NodePlatformService();
 
 describe("GrammarLanguageService", () => {
     const tGrammar = "tests/backend/test-data/t.g4";
@@ -40,7 +42,7 @@ describe("GrammarLanguageService", () => {
     });
 
     beforeEach(async () => {
-        service = new GrammarLanguageService();
+        service = new GrammarLanguageService(platform);
         await service.initialize({ initializationOptions: { baseDir: process.cwd() } });
     });
 
@@ -507,6 +509,7 @@ describe("GrammarLanguageService", () => {
         })) {
             sentences.push(sentence);
         }
+
         expect(sentences).toHaveLength(2);
         for (const sentence of sentences) {
             expect(sentence).toContain(",");
@@ -529,6 +532,7 @@ describe("GrammarLanguageService", () => {
         for await (const sentence of service.generateSentences(parserUri, "stat", { count: 1 })) {
             parserSentences.push(sentence);
         }
+
         expect(parserSentences).toHaveLength(1);
         expect(parserSentences[0].length).toBeGreaterThan(0);
 
@@ -561,6 +565,7 @@ describe("GrammarLanguageService", () => {
         for await (const sentence of service.generateSentences(uri, "NOT_A", { count: 20 })) {
             lexerSentences.push(sentence.trim());
         }
+
         expect(lexerSentences.some((sentence) => {
             return sentence.length === 1 && sentence !== "a";
         })).toBe(true);
@@ -572,6 +577,7 @@ describe("GrammarLanguageService", () => {
         for await (const sentence of service.generateSentences(uri, "start", { count: 10 })) {
             parserSentences.push(sentence.trim());
         }
+
         for (const sentence of parserSentences) {
             expect(sentence.length).toBe(1);
             expect(sentence).not.toBe("a");
@@ -636,8 +642,9 @@ describe("GrammarLanguageService", () => {
         const uri = toUri(tGrammar);
         const position = { line: 0, character: 0 };
         const range = { start: position, end: position };
-        const token = new CancellationToken();
-        token.cancel();
+        const tokenSource = new CancellationTokenSource();
+        const token = tokenSource.token;
+        tokenSource.cancel();
 
         const calls: Array<[string, () => unknown]> = [
             ["getDiagnostics", () => {

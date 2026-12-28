@@ -3,6 +3,8 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
+import type { IPlatformService } from "@antlr-ng/language-server-framework";
+
 import type {
     ICodeAction, ICodeActionContext, IImprovement, IPosition, IPrecedenceTable, IRange, IRefactoringRequest,
     IRefactoringResult,
@@ -18,6 +20,9 @@ import type { IRefactoringContext, IRefactoringFileLoader } from "./RefactoringT
 
 /** Options that influence how refactorings treat rule definitions. */
 export interface IRefactoringOptions {
+    /** Platform service used for file and URI operations. */
+    platform: IPlatformService;
+
     /** Keep the rule definition when inlining all references (for example when other grammars depend on it). */
     keepRule?: boolean;
 
@@ -43,9 +48,9 @@ export class GrammarRefactorer {
      *
      * @returns The applicable code actions, including disabled ones with a refusal reason.
      */
-    public static getCodeActions(uri: string, text: string, range: IRange, context?: ICodeActionContext,
-        options?: IRefactoringOptions): ICodeAction[] {
-        const refactoringContext = GrammarRefactorer.createContext(uri, text);
+    public static getCodeActions(uri: string, text: string, range: IRange, context: ICodeActionContext | undefined,
+        options: IRefactoringOptions): ICodeAction[] {
+        const refactoringContext = GrammarRefactorer.createContext(uri, text, options.platform);
         if (!refactoringContext) {
             return [];
         }
@@ -77,8 +82,8 @@ export class GrammarRefactorer {
      * @returns The workspace edit or the reason why the refactoring was refused.
      */
     public static applyRequest(uri: string, text: string, request: IRefactoringRequest,
-        options?: IRefactoringOptions): IRefactoringResult {
-        const refactoringContext = GrammarRefactorer.createContext(uri, text);
+        options: IRefactoringOptions): IRefactoringResult {
+        const refactoringContext = GrammarRefactorer.createContext(uri, text, options.platform);
         if (!refactoringContext) {
             return { reason: "The grammar could not be parsed." };
         }
@@ -89,7 +94,7 @@ export class GrammarRefactorer {
             }
 
             case "inlineRule": {
-                const inlineRequest = options?.keepRule !== undefined && request.keepRule === undefined
+                const inlineRequest = options.keepRule !== undefined && request.keepRule === undefined
                     ? { ...request, keepRule: options.keepRule }
                     : request;
 
@@ -112,20 +117,20 @@ export class GrammarRefactorer {
             }
 
             case "splitGrammar": {
-                return GrammarCompositionRefactoring.applySplit(refactoringContext, request, options?.fileLoader);
+                return GrammarCompositionRefactoring.applySplit(refactoringContext, request, options.fileLoader);
             }
 
             case "combineGrammar": {
-                return GrammarCompositionRefactoring.applyCombine(refactoringContext, request, options?.fileLoader);
+                return GrammarCompositionRefactoring.applyCombine(refactoringContext, request, options.fileLoader);
             }
 
             case "inlineImports": {
-                return GrammarCompositionRefactoring.applyInlineImports(refactoringContext, options?.fileLoader);
+                return GrammarCompositionRefactoring.applyInlineImports(refactoringContext, options.fileLoader);
             }
 
             case "extractRulesToGrammar": {
                 return GrammarCompositionRefactoring.applyExtractRules(refactoringContext, request,
-                    options?.fileLoader);
+                    options.fileLoader);
             }
         }
     }
@@ -136,12 +141,13 @@ export class GrammarRefactorer {
      * @param uri The document URI.
      * @param text The document text.
      * @param position The cursor position.
+     * @param platform Host platform services.
      *
      * @returns The precedence table, if a parser rule is at the position.
      */
-    public static getPrecedenceTable(uri: string, text: string, position: IPosition):
-        IPrecedenceTable | undefined {
-        const refactoringContext = GrammarRefactorer.createContext(uri, text);
+    public static getPrecedenceTable(uri: string, text: string, position: IPosition,
+        platform: IPlatformService): IPrecedenceTable | undefined {
+        const refactoringContext = GrammarRefactorer.createContext(uri, text, platform);
         if (!refactoringContext) {
             return undefined;
         }
@@ -155,11 +161,12 @@ export class GrammarRefactorer {
      *
      * @param uri The document URI.
      * @param text The document text.
+     * @param platform Host platform services.
      *
      * @returns The improvements found in the document.
      */
-    public static getImprovements(uri: string, text: string): IImprovement[] {
-        const refactoringContext = GrammarRefactorer.createContext(uri, text);
+    public static getImprovements(uri: string, text: string, platform: IPlatformService): IImprovement[] {
+        const refactoringContext = GrammarRefactorer.createContext(uri, text, platform);
         if (!refactoringContext) {
             return [];
         }
@@ -170,7 +177,8 @@ export class GrammarRefactorer {
         ];
     }
 
-    private static createContext(uri: string, text: string): IRefactoringContext | undefined {
+    private static createContext(uri: string, text: string,
+        platform: IPlatformService): IRefactoringContext | undefined {
         const cached = GrammarRefactorer.contextCache.get(uri);
         if (cached?.text === text) {
             GrammarRefactorer.contextCache.delete(uri);
@@ -182,7 +190,7 @@ export class GrammarRefactorer {
         try {
             const syntax = new GrammarSyntaxParser();
             syntax.setText(text);
-            const context: IRefactoringContext = { uri, text, syntax, tree: syntax.parse() };
+            const context: IRefactoringContext = { uri, text, syntax, tree: syntax.parse(), platform };
             GrammarRefactorer.contextCache.delete(uri);
             GrammarRefactorer.contextCache.set(uri, { text, context });
             if (GrammarRefactorer.contextCache.size > GrammarRefactorer.contextCacheLimit) {

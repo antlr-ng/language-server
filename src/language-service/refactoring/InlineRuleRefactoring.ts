@@ -4,13 +4,13 @@
  */
 
 import { ParserRuleContext } from "antlr4ng";
+import { TextUtilities } from "@antlr-ng/language-server-framework";
 
 import {
     CodeActionKind, type ICodeAction, type IInlineRuleRequest, type IPosition, type IRefactoringResult,
     type IWorkspaceEdit,
 } from "../api/types.js";
 import { grammarRules, grammarTokens } from "../syntax/GrammarSyntaxParser.js";
-import { offsetAt } from "../workspace/ls-utilities.js";
 import { GrammarSyntaxHelpers } from "./GrammarSyntaxHelpers.js";
 import type { IElementInfo, IOffsetEdit, IRefactoringContext, IRuleDefinition } from "./RefactoringTypes.js";
 
@@ -243,7 +243,7 @@ export class InlineRuleRefactoring {
     }
 
     private static resolveTarget(context: IRefactoringContext, position: IPosition): IInlineTarget | undefined {
-        const offset = offsetAt(context.text, position);
+        const offset = TextUtilities.offsetAt(context.text, position);
         const terminal = GrammarSyntaxHelpers.terminalAtOffset(context.tree, offset);
         if (!terminal) {
             return undefined;

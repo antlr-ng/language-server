@@ -4,6 +4,7 @@
  */
 
 import type { ParserRuleContext } from "antlr4ng";
+import type { IPlatformService } from "@antlr-ng/language-server-framework";
 
 import type { GrammarSyntaxParser } from "../syntax/GrammarSyntaxParser.js";
 
@@ -13,6 +14,7 @@ export interface IRefactoringContext {
     text: string;
     syntax: GrammarSyntaxParser;
     tree: ParserRuleContext;
+    platform: IPlatformService;
 }
 
 /** Access to grammar files needed by refactorings that read imports or create additional files. */

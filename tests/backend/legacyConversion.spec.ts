@@ -7,11 +7,14 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { NodePlatformService } from "@antlr-ng/language-server-framework/node";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { GrammarType } from "../../src/language-service/api/index.js";
 import { LegacyAntlrConverter } from "../../src/language-service/conversion/LegacyAntlrConverter.js";
 import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
+
+const platform = new NodePlatformService();
 
 describe("Legacy ANTLR v2/v3 conversion", () => {
     const fixtureDirectory = path.resolve("tests/backend/test-data/legacy");
@@ -26,7 +29,7 @@ describe("Legacy ANTLR v2/v3 conversion", () => {
     });
 
     beforeEach(async () => {
-        service = new GrammarLanguageService();
+        service = new GrammarLanguageService(platform);
         await service.initialize({ initializationOptions: { baseDir: process.cwd() } });
     });
 

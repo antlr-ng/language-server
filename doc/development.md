@@ -41,15 +41,14 @@ src/
   language-service/
     GrammarLanguageService.ts       orchestration and feature implementation
     api/                            public DTOs, enums and IAntlrLanguageService
-    analysis/                       AntlrNgAnalyzer, GrammarModelBuilder, AnalysisScheduler,
-                                    AnalysisInterpreter, SentenceGenerator, ATNGraphBuilder, unicode data
+    analysis/                       AntlrNgAnalyzer, GrammarModelBuilder, AnalysisInterpreter,
+                                    SentenceGenerator, ATNGraphBuilder, unicode data
     conversion/                     legacy grammar converter, lexer and parser
-    lsp/                            AntlrLanguageServer, LspConnection, LspError, LspTypes
+    lsp/                            AntlrLanguageServer and grammar-specific LspTypes
     refactoring/                    GrammarRefactorer and individual refactoring classes
     symbols/                        GrammarSymbolIndex, GrammarSymbolTable, GrammarSymbolListener,
                                     GrammarSymbol, GrammarCompletionProvider
     syntax/                         GrammarSyntaxParser/Lexer, GrammarSyntaxFeatures, RailroadDiagramBuilder
-    workspace/                      DocumentStore, EventEmitter, CancellationToken, text utilities
 tests/
   backend/                          Vitest specs and fixtures under test-data/
 doc/                                user and contributor documentation, ADRs, logo
@@ -67,17 +66,17 @@ repository root and use relative fixture paths. The suite covers:
 
 - the grammar service features (`GrammarLanguageService.spec.ts`, symbol, completion, formatting, refactoring,
   conversion, unicode and syntax specs);
-- the LSP adapter and transport (`AntlrLanguageServer.spec.ts`, `LspConnection.spec.ts`);
+- the LSP adapter (`AntlrLanguageServer.spec.ts`, using an in-memory framework `Connection` test double);
 - workspace lifecycle, scheduling and process startup (`WorkspaceLifecycle.spec.ts`,
-  `AnalysisScheduler.spec.ts`, `LanguageServerProcess.spec.ts`);
+  `LanguageServerProcess.spec.ts`);
 - packaging: `LanguageServerProcess.spec.ts` also packs the package, installs the tarball into a temporary folder and
   starts the installed executable to verify the self-contained distribution.
 
-Tests use an in-memory `ILspMessageConnection` or Node streams (`PassThrough`) and spawn the server only through its
-stdio entry point. They never start VS Code or an external language server client. Tests assert concrete values and
-never use snapshot tests. Temporary test output stays inside the repository and is removed with
-`fs.rmSync(..., { recursive: true, force: true })` in `finally`/`afterEach`. Because `isolate` is false, shared module
-or static state must be reset and tests must stay order-independent.
+Tests use Node streams (`PassThrough`) with the official protocol readers/writers or an in-memory connection and
+spawn the server only through its stdio entry point. They never start VS Code or an external language server client.
+Tests assert concrete values and never use snapshot tests. Temporary test output stays inside the repository and is
+removed with `fs.rmSync(..., { recursive: true, force: true })` in `finally`/`afterEach`. Because `isolate` is false,
+shared module or static state must be reset and tests must stay order-independent.
 
 For a focused debug run:
 
@@ -87,13 +86,14 @@ npm run test -- tests/backend/LanguageServerProcess.spec.ts
 
 ## Packaging and the self-contained bundle
 
-The published package has no runtime `dependencies`. The antlr-ng runtime packages are listed under `devDependencies`
-because Vite bundles them into `out/` during the build. Node.js built-ins stay external and are imported as `node:*`
-at runtime.
+The published package has no runtime `dependencies`. The antlr-ng runtime packages, the framework package and the
+official `vscode-languageserver` packages are listed under `devDependencies` because Vite bundles them into `out/`
+during the build. Node.js built-ins stay external and are imported as `node:*` at runtime.
 
 - [vite.config.ts](../vite.config.ts) builds the `server` entry as a self-contained ESM artifact, bundles all
-  non-built-in imports, converts CommonJS `require()` calls for Node built-ins with `esmExternalRequirePlugin`, and
-  chmods `out/server.mjs` to `0755` after writing.
+  non-built-in imports, adds a `createRequire` banner so bundled CommonJS dependencies can load Node built-ins, and
+  chmods `out/server.mjs` to `0755` after writing. Resolve conditions include `node` for the official LSP Node API
+  and `browser` for browser-safe asset modules such as the `unicode-properties` trie.
 - Production builds omit source maps; debug builds use inline source maps for debuggers.
 - The production bundle is a few megabytes (currently about 3.8 MB uncompressed). The packaging test asserts a 10 MB
   upper bound so accidental dependency growth is noticed.
@@ -103,8 +103,10 @@ at runtime.
 
 When a runtime dependency changes, update the versions in `devDependencies`, regenerate/update the lockfile, and update
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) with the new package and license text. Bundled packages currently
-include `@antlr-ng/antlr-ng`, `antlr4ng` (two versions through nested dependencies), `antlr4-c3`, `antlr-format`,
-`@unicode/unicode-18.0.0`, `unicode-properties`, `unicode-trie` and `fflate`.
+include `@antlr-ng/antlr-ng`, `@antlr-ng/language-server-framework`, `antlr4ng` (two versions through nested
+dependencies), `antlr4-c3`, `antlr-format`, `vscode-languageserver`, `vscode-languageserver-protocol`,
+`vscode-languageserver-types`, `vscode-jsonrpc`, `@unicode/unicode-18.0.0`, `unicode-properties`, `unicode-trie` and
+`fflate`.
 
 ## Debugging
 
