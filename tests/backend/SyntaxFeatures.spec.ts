@@ -6,12 +6,13 @@
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { NodePlatformService } from "@antlr-ng/language-server-framework/node";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import {
-    DiagnosticSeverity, DiagnosticTag, SymbolKind,
-} from "../../src/language-service/api/index.js";
+import { DiagnosticSeverity, DiagnosticTag, SymbolKind } from "../../src/language-service/api/index.js";
 import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
+
+const platform = new NodePlatformService();
 
 describe("Grammar syntax features", () => {
     let service: GrammarLanguageService;
@@ -32,7 +33,7 @@ describe("Grammar syntax features", () => {
     });
 
     beforeEach(async () => {
-        service = new GrammarLanguageService();
+        service = new GrammarLanguageService(platform);
         await service.initialize({
             initializationOptions: { baseDir: path.resolve("syntax-features-test") },
         });

@@ -4,13 +4,13 @@
  */
 
 import { ParserRuleContext, TerminalNode } from "antlr4ng";
+import { TextUtilities } from "@antlr-ng/language-server-framework";
 
 import {
     CodeActionKind, RefactoringCommand, type ICodeAction, type IImprovement, type ILeftRecursionConversionRequest,
     type IPosition, type IRefactoringResult, type IWorkspaceEdit,
 } from "../api/types.js";
 import { grammarRules, grammarTokens } from "../syntax/GrammarSyntaxParser.js";
-import { offsetAt } from "../workspace/ls-utilities.js";
 import { GrammarSyntaxHelpers } from "./GrammarSyntaxHelpers.js";
 import type {
     ILeftRecursionAlternative, ILeftRecursionElement, ILeftRecursionRuleInfo, IOffsetEdit, ILoopLevel,
@@ -269,6 +269,7 @@ export class LeftRecursionRefactoring {
         if (label !== undefined) {
             result.label = label;
         }
+
         if (operatorText !== undefined) {
             result.operatorText = operatorText;
         }
@@ -382,6 +383,7 @@ export class LeftRecursionRefactoring {
                     }
                 }
             }
+
             edges.set(definition.name, targets);
         }
 
@@ -401,6 +403,7 @@ export class LeftRecursionRefactoring {
                     if (visit(target, stack)) {
                         return true;
                     }
+
                     stack.delete(target);
                 }
             }
@@ -413,7 +416,7 @@ export class LeftRecursionRefactoring {
 
     private static ruleAtPosition(text: string, definitions: IRuleDefinition[],
         position: IPosition): IRuleDefinition | undefined {
-        const offset = offsetAt(text, position);
+        const offset = TextUtilities.offsetAt(text, position);
 
         return definitions.find((definition) => {
             if (definition.lexerRule) {
@@ -505,6 +508,7 @@ export class LeftRecursionRefactoring {
             if (level.label) {
                 alternative += ` # ${level.label}`;
             }
+
             recursiveAlternatives.push(alternative);
         }
 
@@ -601,6 +605,7 @@ export class LeftRecursionRefactoring {
             if (associativity && associativity !== blockAssociativity) {
                 return undefined;
             }
+
             associativity = blockAssociativity;
 
             const operatorText = LeftRecursionRefactoring.elementsText(text,
@@ -610,6 +615,7 @@ export class LeftRecursionRefactoring {
             if (operatorText.length === 0) {
                 return undefined;
             }
+
             operatorTexts.push(operatorText);
         }
 
@@ -620,6 +626,7 @@ export class LeftRecursionRefactoring {
         if (associativity === "left" && suffix !== "*") {
             return undefined;
         }
+
         if (associativity === "right" && suffix === "+") {
             return undefined;
         }
@@ -635,6 +642,7 @@ export class LeftRecursionRefactoring {
         if (prefixRule !== undefined) {
             result.prefixRule = prefixRule;
         }
+
         if (labelIdentifier) {
             result.label = GrammarSyntaxHelpers.identifierText(labelIdentifier);
         }
@@ -731,6 +739,7 @@ export class LeftRecursionRefactoring {
         for (let index = 0; index < operatorAlts.length - 1; index++) {
             levelNames.set(index, LeftRecursionRefactoring.uniqueName(`${ruleName}_level${index + 1}`, names));
         }
+
         levelNames.set(operatorAlts.length - 1, ruleName);
 
         const lineEnding = GrammarSyntaxHelpers.lineEnding(context.text);
@@ -774,6 +783,7 @@ export class LeftRecursionRefactoring {
             if (alternative.label && bodyAlternatives.length === 1) {
                 bodyAlternatives[0] += ` # ${alternative.label}`;
             }
+
             rules.push({ name, alternatives: bodyAlternatives });
         }
 

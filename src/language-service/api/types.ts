@@ -3,11 +3,28 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
+import {
+    DiagnosticSeverity, DiagnosticTag, FileChangeType,
+    type AnalysisPhase, type AnalysisState, type CancellationToken, type Disposable, type Event,
+    type FoldingRangeKind, type IDiagnostic, type IDiagnosticRelatedInformation, type IDocumentLink,
+    type IFileEvent, type IFoldingRange, type ILocation, type IPosition, type IRange, type ISelectionRange,
+    type ITextDocumentContentChange, type ITextDocumentIdentifier, type ITextDocumentItem,
+    type IVersionedTextDocumentIdentifier, type PredicateFunction,
+} from "@antlr-ng/language-server-framework";
+
 import type { IRRDDiagramNode } from "./rrd-types.js";
 import type { GrammarType, SymbolKind } from "./enums.js";
 
 export type * from "./rrd-types.js";
 export { CodeActionKind, CodeActionType, GrammarType, RefactoringCommand, SymbolKind } from "./enums.js";
+export {
+    DiagnosticSeverity, DiagnosticTag, FileChangeType,
+    type AnalysisPhase, type AnalysisState, type CancellationToken, type Disposable, type Event,
+    type FoldingRangeKind, type IDiagnostic, type IDiagnosticRelatedInformation, type IDocumentLink,
+    type IFileEvent, type IFoldingRange, type ILocation, type IPosition, type IRange, type ISelectionRange,
+    type ITextDocumentContentChange, type ITextDocumentIdentifier, type ITextDocumentItem,
+    type IVersionedTextDocumentIdentifier, type PredicateFunction,
+};
 
 export interface ISentenceGenerationOptions {
     count?: number;
@@ -23,8 +40,6 @@ export interface ISentenceGenerationOptions {
 }
 
 export type IRuleMappings = Record<string, string | string[]>;
-
-export type PredicateFunction = (predicate: string) => boolean;
 
 export interface IFormattingOptions {
     [key: string]: boolean | number | string | undefined;
@@ -56,116 +71,6 @@ export interface IFormattingOptions {
     alignTrailers?: boolean;
 }
 
-/** A position in a document, using LSP conventions: 0-based lines and columns. */
-export interface IPosition {
-    line: number;
-    character: number;
-}
-
-/**
- * A range in a document, using LSP conventions: 0-based positions, the end position is exclusive.
- */
-export interface IRange {
-    start: IPosition;
-    end: IPosition;
-}
-
-/** A range within a specific document. */
-export interface ILocation {
-    uri: string;
-    range: IRange;
-}
-
-/** Diagnostic severity levels, matching the LSP values. */
-export enum DiagnosticSeverity {
-    Error = 1,
-    Warning = 2,
-    Information = 3,
-    Hint = 4,
-}
-
-/** Diagnostic tags, matching the LSP values. */
-export enum DiagnosticTag {
-    Unnecessary = 1,
-    Deprecated = 2,
-}
-
-/** A diagnostic related to another location. */
-export interface IDiagnosticRelatedInformation {
-    location: ILocation;
-    message: string;
-}
-
-export interface IDiagnostic {
-    range: IRange;
-    severity: DiagnosticSeverity;
-    message: string;
-    code?: string;
-    source: string;
-    relatedInformation?: IDiagnosticRelatedInformation[];
-    tags?: DiagnosticTag[];
-}
-
-/** Link target of a grammar reference such as an import, a token vocabulary or a grammar file path. */
-export interface IDocumentLink {
-    range: IRange;
-    target: string;
-    tooltip?: string;
-}
-
-/** Folding range kinds, matching the LSP values. */
-export type FoldingRangeKind = "comment" | "imports" | "region";
-
-/** A foldable region of a document. */
-export interface IFoldingRange {
-    startLine: number;
-    endLine: number;
-    kind?: FoldingRangeKind;
-}
-
-/** A selection range with a parent chain from the innermost to the outermost range. */
-export interface ISelectionRange {
-    range: IRange;
-    parent?: ISelectionRange;
-}
-
-export interface ITextDocumentItem {
-    uri: string;
-    languageId: string;
-    version: number;
-    text: string;
-}
-
-export interface ITextDocumentIdentifier {
-    uri: string;
-}
-
-export interface IVersionedTextDocumentIdentifier {
-    uri: string;
-    version: number;
-}
-
-/**
- * A content change for a document. A missing range means the change replaces the entire document text.
- */
-export interface ITextDocumentContentChange {
-    range?: IRange;
-    text: string;
-}
-
-export interface IDisposable {
-    dispose(): void;
-}
-
-export type EventListener<T> = (event: T) => void;
-
-export type IEvent<T> = (listener: EventListener<T>) => IDisposable;
-
-export interface ICancellationToken {
-    readonly isCancellationRequested: boolean;
-    onCancellationRequested(listener: () => void): IDisposable;
-}
-
 export interface IInitializationOptions {
     /** Base folder for resolving relative grammar paths and file URIs. */
     baseDir?: string;
@@ -186,19 +91,6 @@ export interface IInitializeParams {
     initializationOptions?: IInitializationOptions;
 }
 
-/** Kind of a file system change reported by the client. */
-export enum FileChangeType {
-    Created = 1,
-    Changed = 2,
-    Deleted = 3,
-}
-
-/** A changed file reported through watched file notifications. */
-export interface IFileEvent {
-    uri: string;
-    type: FileChangeType;
-}
-
 export interface IAntlrSettings {
     /** Location to import grammars from (relative to a grammar or absolute path). */
     importDir?: string;
@@ -210,18 +102,14 @@ export interface IAntlrSettings {
     modelDebounce?: number;
 }
 
-/** State of an analysis run for a document. */
-export type AnalysisState = "valid" | "degraded";
-
-/** The analysis phase that produced an analysis change event. */
-export type AnalysisPhase = "diagnostics" | "model";
-
+/** An updated diagnostics list for a document. */
 export interface IDiagnosticsChangedEvent {
     uri: string;
     diagnostics: IDiagnostic[];
     version?: number;
 }
 
+/** Notification that the analysis state of a document changed. */
 export interface IAnalysisChangedEvent {
     uri: string;
     state: AnalysisState;

@@ -2,7 +2,7 @@ import { chmodSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { resolve } from "node:path";
 
-import { defineConfig, esmExternalRequirePlugin } from "vite";
+import { defineConfig } from "vite";
 
 const nodeBuiltins = builtinModules.flatMap((moduleName) => {
     return [moduleName, `node:${moduleName}`];
@@ -10,10 +10,12 @@ const nodeBuiltins = builtinModules.flatMap((moduleName) => {
 
 export default defineConfig(({ mode }) => {
     return {
+        resolve: {
+            // The LSP Node entry needs the node condition; browser-safe asset modules (e.g. the unicode trie)
+            // need the browser condition.
+            conditions: ["node", "browser"],
+        },
         plugins: [
-            // Bundled CommonJS dependencies still call require() for Node builtins. Convert those calls into ESM
-            // imports so the standalone output does not need a require function.
-            esmExternalRequirePlugin({ external: nodeBuiltins }),
             {
                 name: "make-server-executable",
                 writeBundle() {
@@ -42,6 +44,10 @@ export default defineConfig(({ mode }) => {
                     return nodeBuiltins.includes(id);
                 },
                 output: {
+                    // Bundled CommonJS dependencies call require() for Node builtins. Define require in the ESM
+                    // output via createRequire.
+                    banner: "import { createRequire as __createRequire } from \"node:module\";\n"
+                        + "const require = __createRequire(import.meta.url);",
                     chunkFileNames: "chunks/[name]-[hash].mjs",
                 },
             },

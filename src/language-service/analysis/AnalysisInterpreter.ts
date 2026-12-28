@@ -3,14 +3,10 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
-import * as fs from "node:fs";
-import * as vm from "node:vm";
-
 import { ATNDeserializer, CharStream, CommonTokenStream, Vocabulary, type IInterpreterData } from "antlr4ng";
+import type { IPlatformService } from "@antlr-ng/language-server-framework";
 
-import type {
-    IInterpreterDataSnapshot, ISentenceGenerationOptions, PredicateFunction,
-} from "../api/types.js";
+import type { IInterpreterDataSnapshot, ISentenceGenerationOptions, PredicateFunction } from "../api/types.js";
 import { InterpreterErrorListener } from "./InterpreterErrorListener.js";
 import { PredicateLexerInterpreter } from "./PredicateLexerInterpreter.js";
 import { PredicateParserInterpreter } from "./PredicateParserInterpreter.js";
@@ -22,12 +18,13 @@ export class AnalysisInterpreter {
      *
      * @param lexerSnapshot The lexer interpreter snapshot.
      * @param input The input to lex.
+     * @param platform The platform service used to load predicate files.
      * @param actionFile The file with predicate implementations.
      *
      * @returns The recognized token names and an error message, if any.
      */
     public static lexTestInput(lexerSnapshot: IInterpreterDataSnapshot | undefined, input: string,
-        actionFile?: string): [string[], string] {
+        platform: IPlatformService, actionFile?: string): [string[], string] {
         const result: string[] = [];
         let error = "";
 
@@ -36,7 +33,7 @@ export class AnalysisInterpreter {
         }
 
         const lexer = AnalysisInterpreter.toInterpreterData(lexerSnapshot);
-        const predicateFunction = AnalysisInterpreter.loadPredicateFunction(actionFile);
+        const predicateFunction = AnalysisInterpreter.loadPredicateFunction(actionFile, platform);
         const stream = CharStream.fromString(input);
         const interpreter = new PredicateLexerInterpreter("<unnamed>", lexer, stream, lexerSnapshot.predicates,
             predicateFunction);
@@ -62,13 +59,14 @@ export class AnalysisInterpreter {
      * @param parserSnapshot The parser interpreter snapshot.
      * @param input The input to parse.
      * @param startRule The rule to start parsing with.
+     * @param platform The platform service used to load predicate files.
      * @param actionFile The file with predicate implementations.
      *
      * @returns A list of errors, if any.
      */
     public static parseTestInput(lexerSnapshot: IInterpreterDataSnapshot | undefined,
         parserSnapshot: IInterpreterDataSnapshot | undefined, input: string, startRule: string,
-        actionFile?: string): string[] {
+        platform: IPlatformService, actionFile?: string): string[] {
         const errors: string[] = [];
 
         if (!lexerSnapshot || !parserSnapshot) {
@@ -77,7 +75,7 @@ export class AnalysisInterpreter {
 
         const lexer = AnalysisInterpreter.toInterpreterData(lexerSnapshot);
         const parser = AnalysisInterpreter.toInterpreterData(parserSnapshot);
-        const predicateFunction = AnalysisInterpreter.loadPredicateFunction(actionFile);
+        const predicateFunction = AnalysisInterpreter.loadPredicateFunction(actionFile, platform);
         const report = (message: string): void => {
             errors.push(message);
         };
@@ -108,12 +106,13 @@ export class AnalysisInterpreter {
      * @param parserSnapshot The parser interpreter snapshot.
      * @param rule The rule for which to generate sentences.
      * @param options The sentence generation options.
+     * @param platform The platform service used to load predicate files.
      *
      * @returns The generated sentences.
      */
     public static generateSentences(lexerSnapshot: IInterpreterDataSnapshot | undefined,
         parserSnapshot: IInterpreterDataSnapshot | undefined, rule: string,
-        options: ISentenceGenerationOptions): string[] {
+        options: ISentenceGenerationOptions, platform: IPlatformService): string[] {
         if (!lexerSnapshot) {
             throw new Error("[No lexer data available]");
         }
@@ -137,8 +136,9 @@ export class AnalysisInterpreter {
         }
 
         const start = data.atn.ruleToStartState[ruleIndex]!;
+        const predicateFunction = options.actionFile ? platform.loadPredicateFunction(options.actionFile) : undefined;
         const generator = new SentenceGenerator(lexerSnapshot.predicates, parserSnapshot?.predicates ?? [], lexer,
-            parser, options.actionFile);
+            parser, predicateFunction);
 
         const result: string[] = [];
         const count = Math.max(options.count ?? 1, 1);
@@ -166,16 +166,12 @@ export class AnalysisInterpreter {
         };
     }
 
-    private static loadPredicateFunction(actionFile: string | undefined): PredicateFunction | undefined {
+    private static loadPredicateFunction(actionFile: string | undefined,
+        platform: IPlatformService): PredicateFunction | undefined {
         if (!actionFile) {
             return undefined;
         }
 
-        const code = fs.readFileSync(actionFile, { encoding: "utf-8" }) + `
-        const runPredicate = (predicate) => eval(predicate);
-        runPredicate;
-        `;
-
-        return vm.runInNewContext(code) as PredicateFunction;
+        return platform.loadPredicateFunction(actionFile);
     }
 }

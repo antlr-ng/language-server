@@ -3,9 +3,8 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
-import * as path from "node:path";
-
 import { ParserRuleContext, TerminalNode, type ParseTree, type Token } from "antlr4ng";
+import { TextUtilities, type IPlatformService } from "@antlr-ng/language-server-framework";
 
 import { SymbolKind } from "../api/enums.js";
 import type {
@@ -13,12 +12,9 @@ import type {
 } from "../api/types.js";
 import { GrammarSyntaxHelpers } from "../refactoring/GrammarSyntaxHelpers.js";
 import { GrammarSyntaxParser, grammarRules, grammarTokens } from "../syntax/GrammarSyntaxParser.js";
-import { offsetAt, positionAt } from "../workspace/ls-utilities.js";
 import { GrammarSymbol } from "./GrammarSymbol.js";
 import { GrammarSymbolListener } from "./GrammarSymbolListener.js";
-import {
-    GrammarSymbolTable, type IGrammarSymbolOccurrence, type IGrammarSymbolOwner,
-} from "./GrammarSymbolTable.js";
+import { GrammarSymbolTable, type IGrammarSymbolOccurrence, type IGrammarSymbolOwner } from "./GrammarSymbolTable.js";
 
 /** Syntax-based symbol model for one grammar document, with links to its dependency grammars. */
 export class GrammarSymbolIndex implements IGrammarSymbolOwner {
@@ -30,10 +26,10 @@ export class GrammarSymbolIndex implements IGrammarSymbolOwner {
 
     private readonly tree: ParserRuleContext;
 
-    public constructor(uri: string, fileName: string, text: string) {
+    public constructor(uri: string, fileName: string, text: string, platform: IPlatformService) {
         this.uri = uri;
         this.fileName = fileName;
-        this.sourceId = path.basename(fileName, path.extname(fileName));
+        this.sourceId = platform.basename(fileName, platform.extname(fileName));
         this.text = text;
         this.symbolTable = new GrammarSymbolTable(this.sourceId, { allowDuplicateSymbols: true }, this);
 
@@ -122,8 +118,8 @@ export class GrammarSymbolIndex implements IGrammarSymbolOwner {
         return {
             text: definitionText,
             range: {
-                start: positionAt(this.text, start),
-                end: positionAt(this.text, Math.min(end, this.text.length)),
+                start: TextUtilities.positionAt(this.text, start),
+                end: TextUtilities.positionAt(this.text, Math.min(end, this.text.length)),
             },
         };
     }
@@ -224,6 +220,7 @@ export class GrammarSymbolIndex implements IGrammarSymbolOwner {
                 && run.ruleIndex !== grammarRules.RULE_lexerRuleSpec) {
                 run = run.parent;
             }
+
             if (run instanceof ParserRuleContext) {
                 context = run;
             }
@@ -360,13 +357,13 @@ export class GrammarSymbolIndex implements IGrammarSymbolOwner {
 
     private rangeForOffsets(start: number, end: number): IRange {
         return {
-            start: positionAt(this.text, start),
-            end: positionAt(this.text, Math.min(end, this.text.length)),
+            start: TextUtilities.positionAt(this.text, start),
+            end: TextUtilities.positionAt(this.text, Math.min(end, this.text.length)),
         };
     }
 
     private findSymbolAtPosition(position: IPosition): GrammarSymbol | undefined {
-        const offset = offsetAt(this.text, position);
+        const offset = TextUtilities.offsetAt(this.text, position);
         let best: GrammarSymbol | undefined;
         let bestLength = Number.MAX_SAFE_INTEGER;
         for (const symbol of this.localSymbols()) {
@@ -427,7 +424,7 @@ export class GrammarSymbolIndex implements IGrammarSymbolOwner {
     }
 
     private terminalAtPosition(position: IPosition): TerminalNode | undefined {
-        const offset = offsetAt(this.text, position);
+        const offset = TextUtilities.offsetAt(this.text, position);
 
         return GrammarSyntaxHelpers.terminalAtOffset(this.tree, offset);
     }
@@ -440,6 +437,7 @@ export class GrammarSymbolIndex implements IGrammarSymbolOwner {
             if (token.line > row || (token.line === row && position.character < token.column)) {
                 return undefined;
             }
+
             if (end.line < row || (end.line === row && position.character > end.column)) {
                 return undefined;
             }
@@ -454,6 +452,7 @@ export class GrammarSymbolIndex implements IGrammarSymbolOwner {
         if (node.start.line > row || (node.start.line === row && position.character < node.start.column)) {
             return undefined;
         }
+
         const end = this.tokenEndPosition(node.stop);
         if (end.line < row || (end.line === row && position.character > end.column)) {
             return undefined;

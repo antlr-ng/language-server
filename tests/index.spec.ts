@@ -8,10 +8,10 @@ import { describe, expect, it } from "vitest";
 import * as entry from "../src/index.js";
 
 describe("language server entry point", () => {
-    it("exposes the service and the LSP adapter", () => {
+    it("exposes the service and the LSP adapter without deprecated transport symbols", () => {
         expect(entry.GrammarLanguageService).toBeTypeOf("function");
         expect(entry.AntlrLanguageServer).toBeTypeOf("function");
-        expect(entry.LspConnection).toBeTypeOf("function");
-        expect(entry.LspError).toBeTypeOf("function");
+        expect("LspConnection" in entry).toBe(false);
+        expect("LspError" in entry).toBe(false);
     });
 });

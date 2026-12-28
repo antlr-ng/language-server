@@ -4,13 +4,13 @@
  */
 
 import { ParserRuleContext } from "antlr4ng";
+import { TextUtilities } from "@antlr-ng/language-server-framework";
 
 import {
     CodeActionKind, RefactoringCommand, type ICodeAction, type IExtractRuleCommandArguments, type IExtractRuleRequest,
     type IRange, type IRefactoringResult,
 } from "../api/types.js";
 import { grammarRules } from "../syntax/GrammarSyntaxParser.js";
-import { rangeOffset } from "../workspace/ls-utilities.js";
 import { GrammarSyntaxHelpers } from "./GrammarSyntaxHelpers.js";
 import type { IElementInfo, IOffsetEdit, IRefactoringContext } from "./RefactoringTypes.js";
 
@@ -41,7 +41,7 @@ export class ExtractRuleRefactoring {
      * @returns Zero or one code action.
      */
     public static analyze(context: IRefactoringContext, range: IRange): ICodeAction[] {
-        const [rawStart, rawEnd] = rangeOffset(context.text, range);
+        const [rawStart, rawEnd] = TextUtilities.rangeOffset(context.text, range);
         const [start, end] = ExtractRuleRefactoring.trimSelection(context.text, rawStart, rawEnd);
         if (start === end) {
             return [];
@@ -89,7 +89,7 @@ export class ExtractRuleRefactoring {
      * @returns The workspace edit or the reason why the refactoring was refused.
      */
     public static apply(context: IRefactoringContext, request: IExtractRuleRequest): IRefactoringResult {
-        const [rawStart, rawEnd] = rangeOffset(context.text, request.range);
+        const [rawStart, rawEnd] = TextUtilities.rangeOffset(context.text, request.range);
         const [start, end] = ExtractRuleRefactoring.trimSelection(context.text, rawStart, rawEnd);
         if (start === end) {
             return { reason: "Nothing is selected to extract." };

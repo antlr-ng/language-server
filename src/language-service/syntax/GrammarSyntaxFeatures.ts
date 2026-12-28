@@ -5,11 +5,10 @@
 
 import { ParserRuleContext, TerminalNode, type ParseTree } from "antlr4ng";
 
-import type {
-    IDocumentLink, IFoldingRange, IPosition, IRange, ISelectionRange,
-} from "../api/types.js";
+import { TextUtilities } from "@antlr-ng/language-server-framework";
+
+import type { IDocumentLink, IFoldingRange, IPosition, IRange, ISelectionRange } from "../api/types.js";
 import { GrammarSyntaxHelpers } from "../refactoring/GrammarSyntaxHelpers.js";
-import { offsetAt, positionAt } from "../workspace/ls-utilities.js";
 import { GrammarSyntaxParser, grammarRules } from "./GrammarSyntaxParser.js";
 
 /** Resolves a grammar reference to the URI of the referenced file, or undefined if it cannot be resolved. */
@@ -137,6 +136,7 @@ export class GrammarSyntaxFeatures {
                 if (reference) {
                     result.push({ value: reference.value, isPath: false, isTokenVocab: false });
                 }
+
                 continue;
             }
 
@@ -291,8 +291,8 @@ export class GrammarSyntaxFeatures {
             return undefined;
         }
 
-        const startLine = positionAt(text, start).line;
-        const endLine = positionAt(text, end - 1).line;
+        const startLine = TextUtilities.positionAt(text, start).line;
+        const endLine = TextUtilities.positionAt(text, end - 1).line;
         if (endLine <= startLine) {
             return undefined;
         }
@@ -301,7 +301,7 @@ export class GrammarSyntaxFeatures {
     }
 
     private static selectionRangeAt(tree: ParserRuleContext, text: string, position: IPosition): ISelectionRange {
-        const offset = offsetAt(text, position);
+        const offset = TextUtilities.offsetAt(text, position);
         const node = GrammarSyntaxHelpers.nodeAt(tree, offset) ?? tree;
         const ranges: Array<{ range: IRange; start: number; end: number; }> = [];
         let current: ParseTree | null = node;

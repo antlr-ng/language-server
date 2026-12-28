@@ -4,18 +4,16 @@
  */
 
 import { ParserRuleContext } from "antlr4ng";
+import { TextUtilities } from "@antlr-ng/language-server-framework";
 
 import {
     CodeActionKind, type ICodeAction, type IImprovement, type ILeftFactorRequest, type IPosition,
     type IRefactoringResult, type IWorkspaceEdit,
 } from "../api/types.js";
 import { grammarRules, grammarTokens } from "../syntax/GrammarSyntaxParser.js";
-import { offsetAt, positionAt } from "../workspace/ls-utilities.js";
 import { GrammarSyntaxHelpers } from "./GrammarSyntaxHelpers.js";
 import { InlineRuleRefactoring } from "./InlineRuleRefactoring.js";
-import type {
-    IElementInfo, IFactorSegment, IOffsetEdit, IRefactoringContext,
-} from "./RefactoringTypes.js";
+import type { IElementInfo, IFactorSegment, IOffsetEdit, IRefactoringContext } from "./RefactoringTypes.js";
 
 interface IAltInfo {
     context: ParserRuleContext;
@@ -65,7 +63,8 @@ export class LeftFactorRefactoring {
             return [];
         }
 
-        const anchorLine = positionAt(context.text, GrammarSyntaxHelpers.startOffset(plan.candidate.anchor)).line;
+        const anchorLine = TextUtilities.positionAt(context.text,
+            GrammarSyntaxHelpers.startOffset(plan.candidate.anchor)).line;
         if (position.line !== anchorLine) {
             return [];
         }
@@ -137,7 +136,7 @@ export class LeftFactorRefactoring {
     }
 
     private static planFor(context: IRefactoringContext, position: IPosition): IFactorPlan | undefined {
-        const offset = offsetAt(context.text, position);
+        const offset = TextUtilities.offsetAt(context.text, position);
         const node = GrammarSyntaxHelpers.nodeAt(context.tree, offset);
         const nodeContext = node instanceof ParserRuleContext
             ? node

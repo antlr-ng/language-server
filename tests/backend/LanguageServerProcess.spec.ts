@@ -9,11 +9,11 @@ import { builtinModules } from "node:module";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
-
 import {
-    LspSymbolKind, type LspDocumentSymbol, type LspInitializeResult, type LspResponseMessage,
-} from "../../src/language-service/lsp/LspTypes.js";
+    SymbolKind as LspSymbolKind, type DocumentSymbol as LspDocumentSymbol,
+    type InitializeResult as LspInitializeResult, type ResponseMessage as LspResponseMessage,
+} from "@antlr-ng/language-server-framework";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const encodeFrame = (message: unknown): Buffer => {
     const body = Buffer.from(JSON.stringify(message), "utf8");
@@ -254,6 +254,7 @@ describe("LanguageServerProcess", () => {
                     throw new Error(`Unexpected external import "${specifier}" in ${file}`);
                 }
             }
+
             expect(bundleSize).toBeLessThan(10 * 1024 * 1024);
 
             const serverPath = path.join(outDir, "server.mjs");
@@ -295,7 +296,7 @@ describe("LanguageServerProcess", () => {
                 },
             }));
             const initializeResponse = await waitForResponse(1);
-            expect((initializeResponse.result as LspInitializeResult).serverInfo.name)
+            expect((initializeResponse.result as LspInitializeResult).serverInfo?.name)
                 .toBe("antlr-ng-language-server");
 
             processHandle.stdin.write(encodeFrame({
@@ -348,6 +349,7 @@ describe("LanguageServerProcess", () => {
                     });
                 });
             }
+
             child = undefined;
             messages.length = 0;
             fs.rmSync(tempDir, { recursive: true, force: true });

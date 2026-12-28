@@ -7,12 +7,15 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { NodePlatformService } from "@antlr-ng/language-server-framework/node";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
     FileChangeType, GrammarType, IAnalysisChangedEvent, IDiagnosticsChangedEvent,
 } from "../../src/language-service/api/index.js";
 import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
+
+const platform = new NodePlatformService();
 
 describe("Workspace and file lifecycle", () => {
     const workspaceDirectory = path.resolve("workspace-lifecycle-test");
@@ -44,7 +47,7 @@ describe("Workspace and file lifecycle", () => {
 
     beforeEach(async () => {
         fs.mkdirSync(workspaceDirectory, { recursive: true });
-        service = new GrammarLanguageService();
+        service = new GrammarLanguageService(platform);
         await service.initialize({
             workspaceFolders: [{ uri: pathToFileURL(workspaceDirectory).toString(), name: "workspace" }],
         });
@@ -64,7 +67,7 @@ describe("Workspace and file lifecycle", () => {
         const sharedB = writeGrammar("folderB/Shared.g4", "lexer grammar Shared;\nB: 'b';\n");
 
         service.dispose();
-        service = new GrammarLanguageService();
+        service = new GrammarLanguageService(platform);
         await service.initialize({
             workspaceFolders: [
                 { uri: pathToFileURL(path.dirname(fileURLToPath(folderA))).toString(), name: "A" },
@@ -181,7 +184,7 @@ describe("Workspace and file lifecycle", () => {
         const mainA = writeGrammar("frameA/MainA.g4", "grammar MainA;\nstart: 'a';\n");
         const mainB = writeGrammar("frameB/MainB.g4", "grammar MainB;\nstart: 'b';\n");
         service.dispose();
-        service = new GrammarLanguageService();
+        service = new GrammarLanguageService(platform);
         await service.initialize({
             workspaceFolders: [
                 { uri: pathToFileURL(path.dirname(fileURLToPath(mainA))).toString(), name: "A" },

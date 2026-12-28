@@ -3,34 +3,41 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
-import type { Readable, Writable } from "node:stream";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+    CompletionItemKind as LspCompletionItemKind, MessageType as LspMessageType, ResponseError as LspError,
+    SymbolKind as LspSymbolKind, TextDocumentSyncKind as LspTextDocumentSyncKind,
+    type CancellationToken as ICancellationToken, type CodeAction as LspCodeAction,
+    type CompletionItem as LspCompletionItem, type CreateFile as LspCreateFile, type DeleteFile as LspDeleteFile,
+    type Diagnostic as LspDiagnostic, type DocumentDiagnosticReport as LspDocumentDiagnosticReport,
+    type DocumentLink as LspDocumentLink, type DocumentSymbol as LspDocumentSymbol,
+    type FoldingRange as LspFoldingRange, type Hover as LspHover, type InitializeResult as LspInitializeResult,
+    type IPlatformService, type Location as LspLocation, type LogMessageParams as LspLogMessageParams,
+    type PublishDiagnosticsParams as LspPublishDiagnosticsParams,
+    type RegistrationParams as LspRegisterCapabilityParams, type SelectionRange as LspSelectionRange,
+    type TextDocumentEdit as LspTextDocumentEdit, type TextEdit as LspTextEdit,
+    type TraceValue as LspTraceValue, type WorkspaceEdit as LspWorkspaceEdit,
+    type WorkspaceSymbol as LspWorkspaceSymbol,
+} from "@antlr-ng/language-server-framework";
+import type { Connection } from "@antlr-ng/language-server-framework/node";
 
 import type { IAntlrLanguageService } from "../api/IAntlrLanguageService.js";
 import { CodeActionType, SymbolKind } from "../api/enums.js";
 import {
-    DiagnosticSeverity, FileChangeType, type ICancellationToken, type ICodeAction, type ICodeActionContext,
-    type ICombineGrammarRequest, type ICompletionItem, type IDiagnostic, type IDiagnosticsChangedEvent,
-    type IExtractRuleRequest, type IExtractRulesToGrammarRequest, type IFileEvent, type IFormattingOptions,
-    type IGrammarConversionOptions, type IGrammarConversionResult, type IInitializationOptions,
-    type IInitializeParams, type IInlineRuleRequest, type ILeftRecursionConversionRequest, type ILeftRecursionPredicate,
-    type ILexTestResult, type IParseTestResult, type IPosition, type IPrecedenceOperator, type IPrecedenceTable,
-    type IPrecedenceTableRequest, type IRailroadDiagramOptions, type IRailroadDiagramResult,
-    type IRange, type IRefactoringRequest, type IRuleAtPosition, type IRuleMappings, type ISelectionRange,
-    type ISentenceGenerationOptions, type ISplitGrammarRequest, type ISymbolInfo, type ITextDocumentContentChange,
-    type IWorkspaceEdit, type IWorkspaceFolder,
+    FileChangeType, type ICodeAction, type ICodeActionContext, type ICombineGrammarRequest,
+    type ICompletionItem, type IDiagnostic, type IDiagnosticsChangedEvent, type IExtractRuleRequest,
+    type IExtractRulesToGrammarRequest, type IFileEvent, type IFormattingOptions, type IGrammarConversionOptions,
+    type IGrammarConversionResult, type IInitializationOptions, type IInitializeParams, type IInlineRuleRequest,
+    type ILeftRecursionConversionRequest, type ILeftRecursionPredicate, type ILexTestResult, type IParseTestResult,
+    type IPosition, type IPrecedenceOperator, type IPrecedenceTable, type IPrecedenceTableRequest,
+    type IRailroadDiagramOptions, type IRailroadDiagramResult, type IRange, type IRefactoringRequest,
+    type IRuleAtPosition, type IRuleMappings, type ISelectionRange, type ISentenceGenerationOptions,
+    type ISplitGrammarRequest, type ISymbolInfo, type ITextDocumentContentChange, type IWorkspaceEdit,
+    type IWorkspaceFolder,
 } from "../api/types.js";
-import { LspConnection } from "./LspConnection.js";
-import { LspError } from "./LspError.js";
-import {
-    LspCompletionItemKind, LspMessageType, LspSymbolKind, LspTextDocumentSyncKind, type ILspMessageConnection,
-    type LspCodeAction, type LspCompletionItem, type LspDiagnostic, type LspDocumentChange,
-    type LspDocumentDiagnosticReport, type LspDocumentLink, type LspDocumentSymbol, type LspFoldingRange,
-    type LspHover, type LspImprovement, type LspInitializeResult, type LspLocation, type LspLogMessageParams,
-    type LspNotificationHandler, type LspPublishDiagnosticsParams, type LspRefactoringResult,
-    type LspRegisterCapabilityParams, type LspRequestHandler, type LspSelectionRange, type LspTextEdit,
-    type LspTraceValue, type LspWorkspaceEdit, type LspWorkspaceSymbol,
-} from "./LspTypes.js";
+import type { LspImprovement, LspRefactoringResult } from "./LspTypes.js";
+
+type LspRequestHandler = (params: unknown, token: ICancellationToken) => unknown;
+type LspNotificationHandler = (params?: unknown) => void | Promise<void>;
 
 type ServerState = "uninitialized" | "initialized" | "shutdown";
 
@@ -50,7 +57,8 @@ export class AntlrLanguageServer {
     private dynamicWatcherRegistration = false;
 
     public constructor(private readonly service: IAntlrLanguageService,
-        private readonly connection: ILspMessageConnection, private readonly onExit?: (code: number) => void) {
+        private readonly connection: Connection, private readonly platform: IPlatformService,
+        private readonly onExit?: (code: number) => void) {
         this.registerStandardHandlers();
         this.registerCustomHandlers();
 
@@ -60,34 +68,6 @@ export class AntlrLanguageServer {
         this.disposables.push(service.onDidChangeAnalysis((event) => {
             this.sendNotification("antlr/analysisChanged", event);
         }));
-    }
-
-    /**
-     * Convenience helper for starting a language server process or in-process test connection over Node streams.
-     *
-     * @param service The language service instance backing the server.
-     * @param input The readable stream carrying LSP messages.
-     * @param output The writable stream for LSP responses and notifications.
-     * @param onExit Optional callback invoked with the LSP exit code after the server was disposed by an `exit`
-     *               notification.
-     *
-     * @returns The initialized adapter; its connection starts listening immediately.
-     */
-    public static connect(service: IAntlrLanguageService, input: Readable, output: Writable,
-        onExit?: (code: number) => void): AntlrLanguageServer {
-        let report: (error: unknown) => void = (error: unknown) => {
-            console.error(error);
-        };
-        const connection = new LspConnection(input, output, (error: unknown) => {
-            report(error);
-        });
-        const server = new AntlrLanguageServer(service, connection, onExit);
-        report = (error: unknown) => {
-            server.reportError(error);
-        };
-        connection.listen();
-
-        return server;
     }
 
     private static record(value: unknown, context: string): Record<string, unknown> {
@@ -311,6 +291,7 @@ export class AntlrLanguageServer {
         if (stripNamePart !== undefined) {
             result.stripNamePart = stripNamePart;
         }
+
         const wrapAfter = AntlrLanguageServer.optionalNumber(record.wrapAfter, context);
         if (wrapAfter !== undefined) {
             result.wrapAfter = wrapAfter;
@@ -335,8 +316,10 @@ export class AntlrLanguageServer {
                     if (typeof item !== "string") {
                         throw new LspError(-32602, `Invalid rule mapping for ${context}.`);
                     }
+
                     values.push(item);
                 }
+
                 result[key] = values;
             } else {
                 throw new LspError(-32602, `Invalid rule mapping for ${context}.`);
@@ -357,38 +340,47 @@ export class AntlrLanguageServer {
         if (count !== undefined) {
             result.count = count;
         }
+
         const convergenceFactor = AntlrLanguageServer.optionalNumber(record.convergenceFactor, context);
         if (convergenceFactor !== undefined) {
             result.convergenceFactor = convergenceFactor;
         }
+
         const minParserIterations = AntlrLanguageServer.optionalNumber(record.minParserIterations, context);
         if (minParserIterations !== undefined) {
             result.minParserIterations = minParserIterations;
         }
+
         const maxParserIterations = AntlrLanguageServer.optionalNumber(record.maxParserIterations, context);
         if (maxParserIterations !== undefined) {
             result.maxParserIterations = maxParserIterations;
         }
+
         const minLexerIterations = AntlrLanguageServer.optionalNumber(record.minLexerIterations, context);
         if (minLexerIterations !== undefined) {
             result.minLexerIterations = minLexerIterations;
         }
+
         const maxLexerIterations = AntlrLanguageServer.optionalNumber(record.maxLexerIterations, context);
         if (maxLexerIterations !== undefined) {
             result.maxLexerIterations = maxLexerIterations;
         }
+
         const maxRecursions = AntlrLanguageServer.optionalNumber(record.maxRecursions, context);
         if (maxRecursions !== undefined) {
             result.maxRecursions = maxRecursions;
         }
+
         const maxRecursionLabel = AntlrLanguageServer.optionalString(record.maxRecursionLabel, context);
         if (maxRecursionLabel !== undefined) {
             result.maxRecursionLabel = maxRecursionLabel;
         }
+
         const ruleMappings = AntlrLanguageServer.ruleMappings(record.ruleMappings, context);
         if (ruleMappings !== undefined) {
             result.ruleMappings = ruleMappings;
         }
+
         const actionFile = AntlrLanguageServer.optionalString(record.actionFile, context);
         if (actionFile !== undefined) {
             result.actionFile = actionFile;
@@ -401,6 +393,7 @@ export class AntlrLanguageServer {
         if (value === undefined || value === null) {
             return undefined;
         }
+
         if (typeof value !== "number") {
             throw new LspError(-32602, `Parameter for ${context} must be a code action type.`);
         }
@@ -425,13 +418,14 @@ export class AntlrLanguageServer {
     private static mapDiagnostic(diagnostic: IDiagnostic): LspDiagnostic {
         const result: LspDiagnostic = {
             range: diagnostic.range,
-            severity: AntlrLanguageServer.mapSeverity(diagnostic.severity),
+            severity: diagnostic.severity,
             message: diagnostic.message,
             source: diagnostic.source,
         };
         if (diagnostic.code !== undefined) {
             result.code = diagnostic.code;
         }
+
         if (diagnostic.relatedInformation) {
             result.relatedInformation = diagnostic.relatedInformation.map((information) => {
                 return {
@@ -443,30 +437,12 @@ export class AntlrLanguageServer {
                 };
             });
         }
+
         if (diagnostic.tags) {
             result.tags = [...diagnostic.tags];
         }
 
         return result;
-    }
-
-    private static mapSeverity(severity: DiagnosticSeverity): number {
-        switch (severity) {
-            case DiagnosticSeverity.Error: {
-                return 1;
-            }
-            case DiagnosticSeverity.Warning: {
-                return 2;
-            }
-            case DiagnosticSeverity.Information: {
-                return 3;
-            }
-            case DiagnosticSeverity.Hint: {
-                return 4;
-            }
-        }
-
-        return 1;
     }
 
     private static mapSymbolKind(kind: SymbolKind): LspSymbolKind {
@@ -625,7 +601,7 @@ export class AntlrLanguageServer {
     }
 
     private static mapWorkspaceEdit(edit: IWorkspaceEdit): LspWorkspaceEdit {
-        const documentChanges: LspDocumentChange[] = [];
+        const documentChanges: Array<LspTextDocumentEdit | LspCreateFile | LspDeleteFile> = [];
         for (const [uri, text] of Object.entries(edit.creates ?? {})) {
             documentChanges.push({ kind: "create", uri });
             if (text.length > 0) {
@@ -791,6 +767,7 @@ export class AntlrLanguageServer {
                 if (allOccurrences !== undefined) {
                     inlineRequest.allOccurrences = allOccurrences;
                 }
+
                 const keepRule = AntlrLanguageServer.optionalBoolean(record.keepRule, context);
                 if (keepRule !== undefined) {
                     inlineRequest.keepRule = keepRule;
@@ -941,21 +918,22 @@ export class AntlrLanguageServer {
         for (const disposable of this.disposables) {
             disposable.dispose();
         }
+
         this.disposables.length = 0;
         this.service.dispose();
     }
 
     private registerStandardHandlers(): void {
-        this.connection.onRequest("initialize", (params) => {
+        this.connection.onRequest<Promise<LspInitializeResult>, unknown>("initialize", (params: unknown) => {
             return this.initialize(params);
         });
-        this.connection.onRequest("shutdown", () => {
+        this.connection.onRequest<null, unknown>("shutdown", () => {
             return this.shutdown();
         });
         this.connection.onNotification("exit", () => {
             this.exit();
         });
-        this.connection.onNotification("$/setTrace", (params) => {
+        this.connection.onNotification("$/setTrace", (params: unknown) => {
             this.setTrace(params);
         });
 
@@ -1098,10 +1076,11 @@ export class AntlrLanguageServer {
     }
 
     private registerRequest(method: string, handler: LspRequestHandler): void {
-        this.connection.onRequest(method, (params, token) => {
+        this.connection.onRequest<unknown, unknown>(method, (params: unknown, token: ICancellationToken) => {
             if (this.state === "uninitialized") {
                 throw new LspError(-32002, "Server not initialized.");
             }
+
             if (this.state === "shutdown") {
                 throw new LspError(-32600, "The server is shut down.");
             }
@@ -1113,7 +1092,7 @@ export class AntlrLanguageServer {
     }
 
     private registerNotification(method: string, handler: LspNotificationHandler): void {
-        this.connection.onNotification(method, (params) => {
+        this.connection.onNotification(method, (params?: unknown) => {
             if (this.state !== "initialized") {
                 return;
             }
@@ -1178,7 +1157,10 @@ export class AntlrLanguageServer {
         }
 
         const params: LspLogMessageParams = { type, message };
-        this.connection.sendNotification("window/logMessage", params);
+        void this.connection.sendNotification("window/logMessage", params).catch((error: unknown) => {
+            const reason = error instanceof Error ? error.message : String(error);
+            console.error(`antlr-ng language server: failed to send log message: ${reason}`);
+        });
     }
 
     private sendNotification(method: string, params?: unknown): void {
@@ -1186,7 +1168,10 @@ export class AntlrLanguageServer {
             return;
         }
 
-        this.connection.sendNotification(method, params);
+        void this.connection.sendNotification(method, params).catch((error: unknown) => {
+            const reason = error instanceof Error ? error.message : String(error);
+            console.error(`antlr-ng language server: failed to send notification "${method}": ${reason}`);
+        });
     }
 
     private reportError(error: unknown): void {
@@ -1229,11 +1214,12 @@ export class AntlrLanguageServer {
 
         if (baseDir === undefined && rootUri?.startsWith("file:")) {
             try {
-                baseDir = fileURLToPath(rootUri);
+                baseDir = this.platform.uriToFilePath(rootUri);
             } catch {
                 baseDir = undefined;
             }
         }
+
         if (baseDir === undefined && rootPath !== undefined) {
             baseDir = rootPath;
         }
@@ -1252,13 +1238,14 @@ export class AntlrLanguageServer {
         if (this.watcherBaseUris.length === 0 && rootUri?.startsWith("file:")) {
             this.watcherBaseUris.push(rootUri);
         } else if (this.watcherBaseUris.length === 0 && rootPath !== undefined) {
-            this.watcherBaseUris.push(pathToFileURL(rootPath).toString());
+            this.watcherBaseUris.push(this.platform.filePathToUri(rootPath));
         }
 
         const initializationOptions: IInitializationOptions = {};
         if (baseDir !== undefined) {
             initializationOptions.baseDir = baseDir;
         }
+
         if (importDir !== undefined) {
             initializationOptions.importDir = importDir;
         }
@@ -1267,9 +1254,11 @@ export class AntlrLanguageServer {
         if (rootUri !== undefined) {
             initParams.rootUri = rootUri;
         }
+
         if (workspaceFolders.length > 0) {
             initParams.workspaceFolders = workspaceFolders;
         }
+
         if (Object.keys(initializationOptions).length > 0) {
             initParams.initializationOptions = initializationOptions;
         }
@@ -1341,7 +1330,7 @@ export class AntlrLanguageServer {
                 registerOptions: { watchers },
             }],
         };
-        void this.connection.sendRequest("client/registerCapability", params).catch((error: unknown) => {
+        void this.connection.sendRequest<null>("client/registerCapability", params).catch((error: unknown) => {
             if (!this.disposed) {
                 this.reportError(error);
             }
@@ -1399,6 +1388,7 @@ export class AntlrLanguageServer {
             if (changeRecord.range !== undefined && changeRecord.range !== null) {
                 change.range = AntlrLanguageServer.range(changeRecord.range, context);
             }
+
             changes.push(change);
         }
 
@@ -1464,12 +1454,15 @@ export class AntlrLanguageServer {
         if (importDir !== undefined) {
             serviceSettings.importDir = importDir;
         }
+
         if (diagnosticsDebounce !== undefined) {
             serviceSettings.diagnosticsDebounce = diagnosticsDebounce;
         }
+
         if (modelDebounce !== undefined) {
             serviceSettings.modelDebounce = modelDebounce;
         }
+
         this.service.configure(serviceSettings);
     }
 
@@ -1590,6 +1583,7 @@ export class AntlrLanguageServer {
         if (symbol.description !== undefined) {
             parts.push(symbol.description);
         }
+
         const result: LspHover = {
             contents: {
                 kind: "markdown",
@@ -1721,6 +1715,7 @@ export class AntlrLanguageServer {
             if (improvement.edit) {
                 result.edit = AntlrLanguageServer.mapWorkspaceEdit(improvement.edit);
             }
+
             if (improvement.command) {
                 result.command = {
                     title: improvement.command.title,

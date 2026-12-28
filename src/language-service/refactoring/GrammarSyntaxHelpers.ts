@@ -5,9 +5,10 @@
 
 import { ParserRuleContext, TerminalNode, type ParseTree } from "antlr4ng";
 
+import { TextUtilities } from "@antlr-ng/language-server-framework";
+
 import type { IRange, ITextEdit } from "../api/types.js";
 import { grammarRules, grammarTokens } from "../syntax/GrammarSyntaxParser.js";
-import { positionAt } from "../workspace/ls-utilities.js";
 import type { IElementInfo, IOffsetEdit, IRuleDefinition } from "./RefactoringTypes.js";
 
 /** Parse tree navigation and text utilities shared by the grammar refactorings. */
@@ -513,7 +514,7 @@ export class GrammarSyntaxHelpers {
      * @returns The range.
      */
     public static toRange(text: string, start: number, end: number): IRange {
-        return { start: positionAt(text, start), end: positionAt(text, end) };
+        return { start: TextUtilities.positionAt(text, start), end: TextUtilities.positionAt(text, end) };
     }
 
     /**

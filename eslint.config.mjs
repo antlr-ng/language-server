@@ -10,6 +10,9 @@ import jsdoc from "eslint-plugin-jsdoc";
 import preferArrow from "eslint-plugin-prefer-arrow";
 import { basename, extname } from "node:path";
 
+/**
+ * @type {import("eslint").Rule.RuleModule} The custom rule definition.
+ */
 const classFileNameRule = {
     meta: {
         type: "problem",
@@ -21,9 +24,12 @@ const classFileNameRule = {
             mismatch: "The class \"{{className}}\" must be declared in \"{{className}}.ts\".",
         },
     },
-    create(context) {
+    create: (context) => {
         const fileName = basename(context.filename, extname(context.filename));
 
+        /**
+         * @param {import("estree").ClassDeclaration | import("estree").ClassExpression} node The class node.
+         */
         const checkClass = (node) => {
             if (node.id && node.id.name !== fileName) {
                 context.report({

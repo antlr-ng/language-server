@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { CharStream, CommonTokenStream, ParserRuleContext, TerminalNode, type ParseTree } from "antlr4ng";
+import { NodePlatformService } from "@antlr-ng/language-server-framework/node";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { AnalysisInterpreter } from "../../src/language-service/analysis/AnalysisInterpreter.js";
@@ -18,6 +19,8 @@ import {
     type IWorkspaceEdit,
 } from "../../src/language-service/api/index.js";
 import { GrammarLanguageService } from "../../src/language-service/GrammarLanguageService.js";
+
+const platform = new NodePlatformService();
 
 const offsetOf = (text: string, snippet: string, occurrence = 1): number => {
     let index = -1;
@@ -136,6 +139,7 @@ const parseGrammarInput = async (service: GrammarLanguageService, uri: string, i
             return originalSempred(localctx, ruleIndex, predIndex);
         };
     }
+
     const ruleIndex = parser.getRuleIndex(startRule);
     const tree = parser.parse(ruleIndex);
     const tokens = tokenStream.getTokens().map((token) => {
@@ -211,7 +215,7 @@ describe("Grammar refactorings", () => {
     });
 
     beforeEach(async () => {
-        service = new GrammarLanguageService();
+        service = new GrammarLanguageService(platform);
         await service.initialize({ initializationOptions: { baseDir: process.cwd() } });
     });
 
@@ -1424,6 +1428,7 @@ describe("Grammar refactorings", () => {
             expect(await parseExpression(cascade, input)).toBe(original);
             expect(await parseExpression(again, input)).toBe(original);
         }
+
         expect(await parseExpression(text, "1-2-3")).toBe("((1 - 2) - 3)");
         expect(await parseExpression(text, "2+3*4")).toBe("(2 + (3 * 4))");
     });

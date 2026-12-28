@@ -3,14 +3,12 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
-import * as path from "node:path";
-
 import { defineConfig, IssueCode, IssueSeverity, Tool, type Grammar, type Issue } from "@antlr-ng/antlr-ng";
+import type { CancellationToken as ICancellationToken, IPlatformService } from "@antlr-ng/language-server-framework";
 
-import { DiagnosticSeverity, DiagnosticTag, type ICancellationToken, type IDiagnostic } from "../api/types.js";
+import { DiagnosticSeverity, DiagnosticTag, type IDiagnostic } from "../api/types.js";
 import type { IGrammarModel } from "./GrammarModel.js";
 import { GrammarModelBuilder } from "./GrammarModelBuilder.js";
-import { NodeFileSystem } from "./NodeFileSystem.js";
 
 /** Input for an antlr-ng analysis run. */
 export interface IAntlrNgAnalysisRequest {
@@ -50,6 +48,9 @@ export interface IGrammarAnalysis extends IGrammarDiagnosticsAnalysis {
 
 /** Runs antlr-ng grammar analysis in memory and maps the reported issues to language service diagnostics. */
 export class AntlrNgAnalyzer {
+    public constructor(private readonly platform: IPlatformService) {
+    }
+
     private static diagnosticTags(code: IssueCode): DiagnosticTag[] | undefined {
         switch (code) {
             case IssueCode.TokenUnreachable:
@@ -102,15 +103,15 @@ export class AntlrNgAnalyzer {
     }
 
     private static resolveIssueFile(issue: Issue, baseDir: string, knownFiles: string[],
-        fallbackFile: string): string {
+        fallbackFile: string, platform: IPlatformService): string {
         if (!issue.fileName) {
             return fallbackFile;
         }
 
         const normalized = issue.fileName.replaceAll("\\", "/");
-        const resolved = path.resolve(baseDir, issue.fileName);
+        const resolved = platform.resolve(baseDir, issue.fileName);
         const known = knownFiles.find((file) => {
-            return AntlrNgAnalyzer.sameFile(file, resolved);
+            return AntlrNgAnalyzer.sameFile(file, resolved, platform);
         });
         if (known) {
             return known;
@@ -130,8 +131,8 @@ export class AntlrNgAnalyzer {
         return resolved;
     }
 
-    private static sameFile(lhs: string, rhs: string): boolean {
-        return path.normalize(lhs).replaceAll("\\", "/") === path.normalize(rhs).replaceAll("\\", "/");
+    private static sameFile(lhs: string, rhs: string, platform: IPlatformService): boolean {
+        return platform.normalize(lhs).replaceAll("\\", "/") === platform.normalize(rhs).replaceAll("\\", "/");
     }
 
     /**
@@ -154,7 +155,7 @@ export class AntlrNgAnalyzer {
             return empty;
         }
 
-        const tool = new Tool(new NodeFileSystem(request.sourceOverrides));
+        const tool = new Tool(this.platform.createFileSystem(request.sourceOverrides));
         const configuration = defineConfig({
             grammarFiles: request.grammarFiles,
             lib: request.libDir,
@@ -167,16 +168,17 @@ export class AntlrNgAnalyzer {
 
         const diagnosticsByFile = new Map<string, IDiagnostic[]>();
         const knownFiles = request.grammarFiles.map((fileName) => {
-            return path.resolve(request.baseDir, fileName);
+            return this.platform.resolve(request.baseDir, fileName);
         });
-        const fallbackFile = knownFiles[0] ?? path.resolve(request.baseDir);
+        const fallbackFile = knownFiles[0] ?? this.platform.resolve(request.baseDir);
 
         for (const issue of result.issues) {
             if (token?.isCancellationRequested) {
                 break;
             }
 
-            const fileName = AntlrNgAnalyzer.resolveIssueFile(issue, request.baseDir, knownFiles, fallbackFile);
+            const fileName = AntlrNgAnalyzer.resolveIssueFile(issue, request.baseDir, knownFiles, fallbackFile,
+                this.platform);
             let diagnostics = diagnosticsByFile.get(fileName);
             if (!diagnostics) {
                 diagnostics = [];
@@ -208,7 +210,7 @@ export class AntlrNgAnalyzer {
             return new Map();
         }
 
-        const models = GrammarModelBuilder.build(analysis.grammars, baseDir);
+        const models = GrammarModelBuilder.build(analysis.grammars, baseDir, this.platform);
         if (token?.isCancellationRequested) {
             return new Map();
         }

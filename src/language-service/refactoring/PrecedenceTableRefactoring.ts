@@ -3,10 +3,11 @@
  * Licensed under the MIT License. See License.txt in the project root for license information.
  */
 
+import { TextUtilities } from "@antlr-ng/language-server-framework";
+
 import type {
     IPrecedenceOperator, IPrecedenceTable, IPrecedenceTableRequest, IPosition, IRefactoringResult, IWorkspaceEdit,
 } from "../api/types.js";
-import { offsetAt } from "../workspace/ls-utilities.js";
 import { GrammarSyntaxHelpers } from "./GrammarSyntaxHelpers.js";
 import { LeftRecursionRefactoring } from "./LeftRecursionRefactoring.js";
 import type { IOffsetEdit, IRefactoringContext, IRuleDefinition } from "./RefactoringTypes.js";
@@ -131,11 +132,14 @@ export class PrecedenceTableRefactoring {
             if (operator.length === 0) {
                 return { reason: "Operator entries must not be empty." };
             }
+
             if (!Number.isInteger(entry.level) || entry.level < 1) {
                 return { reason: "Precedence levels must be positive integers." };
             }
+
             operators.push({ entry: { ...entry, operator }, index });
         }
+
         operators.sort((lhs, rhs) => {
             return lhs.entry.level !== rhs.entry.level
                 ? lhs.entry.level - rhs.entry.level
@@ -231,7 +235,7 @@ export class PrecedenceTableRefactoring {
 
     private static ruleAtPosition(text: string, definitions: IRuleDefinition[],
         position: IPosition): IRuleDefinition | undefined {
-        const offset = offsetAt(text, position);
+        const offset = TextUtilities.offsetAt(text, position);
 
         return definitions.find((definition) => {
             if (definition.lexerRule) {
